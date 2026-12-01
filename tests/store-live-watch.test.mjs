@@ -4,6 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
+import { snapshotAgentRange } from '../src/engine/agentRange.js';
 
 const pendingTimers = new Set();
 const realSetTimeout = globalThis.setTimeout;
@@ -103,7 +104,7 @@ function seedOpenProject(project, extra = {}) {
     toasts: [],
     playhead: 0,
     range: null,
-    focus: null,
+    agentRange: null,
     selection: { clipIds: [], textId: null, audioId: null, shotId: null, kind: null, id: null },
     liveWatch: { active: true, filePath: path.join(os.tmpdir(), `${project.id}.ffproj`), lastSyncAt: null, lastAgent: null },
     ...extra,
@@ -241,12 +242,12 @@ test('Live Watch：在途 saveNow() 与 project:externalChange 竞态完成时�
   }
 });
 
-test('Live Watch：外部 v1 工程触发 loadProject + migrateShotCaptions，并在总时长缩短时夹紧 playhead/range/focus（RT2 P1-1）', () => {
+test('Live Watch：外部 v1 工程缩短时迁移字幕、夹紧播放头和框选，并清除过期的 Agent 区间', () => {
   const initial = makeBaseProject('prj_lw_v1'); // 总时长 20s
   seedOpenProject(initial, {
     playhead: 18,
     range: { start: 2, end: 19 },
-    focus: { start: 12, end: 18 },
+    agentRange: snapshotAgentRange(initial, { start: 12, end: 18 }),
   });
 
   // 外部写入一个 v1 旧版工程：总时长缩短到 6s，且镜头内携带旧式 caption.text（无文字轨）
@@ -290,7 +291,7 @@ test('Live Watch：外部 v1 工程触发 loadProject + migrateShotCaptions，�
   );
   assert.equal(S().playhead, 6, 'playhead 应从 18 夹紧到缩短后的总时长 6');
   assert.deepEqual(S().range, { start: 2, end: 6 }, '跨界 range [2, 19] 应夹紧到 [2, 6]');
-  assert.equal(S().focus, null, '完全越界的 focus [12, 18] 应被清空为 null');
+  assert.equal(S().agentRange, null, '越界的 Agent 修改区间应被清除');
 });
 
 test('Live Watch：app:openFile → project:importJson → openProject 使用 { id, filePath } 调用 project:watch（RT2 P1-4）', async () => {

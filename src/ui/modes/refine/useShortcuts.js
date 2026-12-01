@@ -76,7 +76,7 @@ const HANDLERS = {
     const sel = st.selection || {};
     const hasSel = (sel.clipIds && sel.clipIds.length) || sel.textId || sel.audioId || sel.overlayId || sel.kind;
     if (hasSel || st.range) { st.clearSelection(); st.setRange(null); return true; }
-    if (st.focus) { st.setFocus(null); return true; }
+    if (st.agentRange) { st.setAgentRange(null); return true; }
     return false;
   },
 };

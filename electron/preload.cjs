@@ -3,11 +3,10 @@
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 // 页面可以订阅的主进程事件
-const EVENTS = new Set(['job:progress', 'job:done', 'job:error', 'app:flush', 'app:openFile', 'app:crashRecovered', 'project:externalChange']);
+const EVENTS = new Set(['job:progress', 'job:done', 'job:error', 'app:flush', 'app:openFile', 'app:openWorkspace', 'app:crashRecovered', 'project:externalChange']);
 
-// 这两个事件可能在界面订阅之前就到了（页面刚载入、store 还没初始化）：先暂存，
-// 有订阅者之后再补发，保证双击 .ffproj、崩溃恢复提示不会丢
-const STICKY = ['app:openFile', 'app:crashRecovered'];
+// 页面初次载入时先暂存这些事件，等 store 订阅后补发。
+const STICKY = ['app:openFile', 'app:openWorkspace', 'app:crashRecovered'];
 const stickyListeners = new Map(STICKY.map((ev) => [ev, new Set()]));
 const stickyQueue = [];
 let stickyTimer = null;

@@ -1,0 +1,16 @@
+.editing-plan .modal-body { display: grid; gap: 10px; }
+.ep-fields { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.ep-field { display: grid; gap: 5px; min-width: 0; color: var(--text-1); font-size: var(--fs-s); }
+.editing-plan :is(input, textarea, select) {
+  width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: 6px;
+  padding: 6px 8px; background: var(--bg-0); color: var(--text-0); font: inherit;
+}
+.editing-plan textarea { resize: vertical; }
+.ep-heading, .ep-reference { align-items: center; }
+.ep-shot { display: grid; gap: 9px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; }
+.ep-shot-head { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); gap: 6px; align-items: center; }
+.ep-source { display: grid; grid-template-columns: minmax(0, 3fr) repeat(2, minmax(70px, 1fr)); gap: 8px; }
+.ep-copy { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ep-reference-note { color: var(--text-1); font-size: var(--fs-s); }
+.ep-reference-note p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ep-notice { color: var(--accent); margin: 0; }

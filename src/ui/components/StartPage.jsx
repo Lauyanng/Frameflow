@@ -1,13 +1,12 @@
-// Start Page: welcome hero, 3-step workflow overview, environment notices, and recent projects.
+// Start Page: local media import, project opening, and recent projects.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import useStore from '../store.js';
 import api from '../api.js';
 import { t, useLocale, useT } from '../i18n.js';
-import { Icon, Button, Modal, Spinner, ProgressBar, fmtTime } from './ui.jsx';
+import { Icon, Button, Modal, Spinner, fmtTime } from './ui.jsx';
 import { Logo, LocaleToggle } from './TopBar.jsx';
 import { createSampleProject } from '../../engine/sample.js';
 import { buildFirstCut } from '../../engine/firstcut.js';
-import { isLocalOnlyAI } from '../modes/create/createUtils.js';
 
 export function relativeTime(iso, localeOverride = null) {
   const ts = new Date(iso).getTime();
@@ -30,143 +29,6 @@ function safeFileName(name, fallback) {
   return String(name || fallback).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '').slice(0, 80) || fallback;
 }
 
-// ---------------------------------------------------------------------------
-// 3-Step Workflow Overview
-// ---------------------------------------------------------------------------
-const STEPS = [
-  { n: 1, icon: 'chat', titleKey: 'start.step1.title', descKey: 'start.step1.desc', demoKey: 'start.step1.demo', tone: 'accent' },
-  { n: 2, icon: 'camera', titleKey: 'start.step2.title', descKey: 'start.step2.desc', demoKey: 'start.step2.demo', tone: 'violet' },
-  { n: 3, icon: 'wand', titleKey: 'start.step3.title', descKey: 'start.step3.desc', demoKey: 'start.step3.demo', tone: 'info' },
-];
-
-function FlowSteps() {
-  const tr = useT();
-  return (
-    <ol className="sp-steps">
-      {STEPS.map((s, i) => (
-        <React.Fragment key={s.n}>
-          <li className={'sp-step ' + s.tone}>
-            <div className="sp-step-head">
-              <span className="sp-step-icon"><Icon name={s.icon} size={16} /></span>
-              <span className="sp-step-no mono">0{s.n}</span>
-            </div>
-            <h3>{tr(s.titleKey)}</h3>
-            <p>{tr(s.descKey)}</p>
-            <div className="sp-step-demo">{tr(s.demoKey)}</div>
-          </li>
-          {i < STEPS.length - 1 && <li className="sp-step-arrow" aria-hidden="true"><Icon name="chevronRight" size={16} /></li>}
-        </React.Fragment>
-      ))}
-    </ol>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Environment Notices (shown only when a component or optional setup is missing)
-// ---------------------------------------------------------------------------
-function EnvNotices() {
-  const tr = useT();
-  const appInfo = useStore((s) => s.appInfo);
-  const aiStatus = useStore((s) => s.aiStatus);
-  const openDialog = useStore((s) => s.openDialog);
-  const toast = useStore((s) => s.toast);
-  const [install, setInstall] = useState(null); // { progress, message }
-  const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
-
-  const refresh = async () => {
-    try {
-      const info = await api.call('app:info');
-      useStore.setState({ appInfo: info });
-      await useStore.getState().refreshAI?.();
-    } catch { /* silent refresh failure */ }
-  };
-
-  const installYtdlp = async () => {
-    if (install) return;
-    setInstall({ progress: 0, message: tr('start.env.ytdlpConnecting') });
-    try {
-      await useStore.getState().trackJob('web:ytdlpInstall', {}, tr('start.env.ytdlpJobLabel'), (p) => {
-        if (mounted.current) setInstall({ progress: p.progress || 0, message: p.message || p.stage || tr('start.env.ytdlpDownloading') });
-      });
-      toast(tr('start.env.ytdlpDone'), 'ok');
-      await refresh();
-    } catch (e) {
-      if (!e.cancelled) toast(tr('start.env.ytdlpFailed', { error: e.message }), 'error');
-    } finally {
-      if (mounted.current) setInstall(null);
-    }
-  };
-
-  if (!appInfo && !aiStatus) return null;
-  const ffmpeg = appInfo && appInfo.ffmpeg;
-  const ffprobe = appInfo && appInfo.ffprobe;
-  const ytdlp = appInfo && appInfo.ytdlp;
-  const rows = [];
-  if (appInfo && !(ffmpeg && ffmpeg.ok && ffprobe && ffprobe.ok)) {
-    rows.push({ key: 'media', tone: 'bad', text: tr('start.env.mediaMissing') });
-  }
-  if (isLocalOnlyAI(aiStatus)) {
-    rows.push({
-      key: 'ai',
-      tone: 'idle',
-      text: tr('start.env.aiOffline'),
-      action: <button type="button" className="sp-env-act" onClick={() => openDialog('settings', 'ai')}>{tr('start.env.aiConnect')}</button>,
-    });
-  }
-  if (appInfo && !(ytdlp && ytdlp.ok)) {
-    rows.push({
-      key: 'ytdlp',
-      tone: 'idle',
-      text: tr('start.env.ytdlpMissing'),
-      action: install
-        ? <span className="sp-env-busy"><Spinner /> {install.message}</span>
-        : <button type="button" className="sp-env-act" onClick={installYtdlp}>{tr('start.env.ytdlpEnable')}</button>,
-      progress: install ? install.progress : null,
-    });
-  }
-  if (!rows.length) return null;
-  return (
-    <div className="sp-env" role="status">
-      {rows.map((r) => (
-        <div key={r.key} className={'sp-env-row ' + r.tone}>
-          <span className="sp-env-dot" aria-hidden="true" />
-          <span className="sp-env-text">{r.text}</span>
-          {r.action && <><span className="sp-env-sep" aria-hidden="true">·</span>{r.action}</>}
-          {r.progress != null && <span className="sp-env-progress"><ProgressBar value={r.progress} indeterminate={!(r.progress > 0)} /></span>}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Sample Project Card (shown in the Recent Projects empty state)
-// ---------------------------------------------------------------------------
-const SAMPLE_BARS = [4.5, 3.5, 4, 5, 4, 5, 4];
-
-function SampleCard({ busy, disabled, onOpen }) {
-  const tr = useT();
-  return (
-    <button type="button" className={'sp-sample-card' + (busy ? ' busy' : '')} disabled={disabled} onClick={onOpen} title={tr('start.sampleCardTitle')}>
-      <span className="sp-sample-thumb" aria-hidden="true">
-        <span className="sp-sample-play"><Icon name="play" size={16} /></span>
-        <span className="sp-sample-track">
-          {SAMPLE_BARS.map((d, i) => <i key={i} style={{ flexGrow: d }} />)}
-        </span>
-        <span className="sp-sample-badge">{tr('start.sampleBadge')}</span>
-        {busy && <span className="sp-sample-loading"><Spinner ai /></span>}
-      </span>
-      <span className="sp-sample-info">
-        <span className="sp-sample-name">{tr('start.sampleName')}</span>
-        <span className="sp-sample-meta">{tr('start.sampleMeta')}</span>
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Context Menu
 // ---------------------------------------------------------------------------
 function ContextMenu({ x, y, items, onClose }) {
   const ref = useRef(null);
@@ -268,14 +130,17 @@ function ProjectCard({ item, nonce, busy, isLast, onOpen, onMenu }) {
 // ---------------------------------------------------------------------------
 // Start Page
 // ---------------------------------------------------------------------------
-export default function StartPage({ onOpenLibrary }) {
+export default function StartPage() {
   const locale = useLocale();
   const tr = useT();
   const projectList = useStore((s) => s.projectList);
+  const workspace = useStore((s) => s.settings?.resolvedDataRoot || '');
+  const savedWorkspace = useStore((s) => s.settings?.dataRoot || s.settings?.defaultDataRoot || '');
+  const workspaceSwitching = useStore((s) => s.workspaceSwitching);
   const lastProjectId = useStore((s) => (s.settings && s.settings.ui ? s.settings.ui.lastProjectId : ''));
   const openDialog = useStore((s) => s.openDialog);
   const toast = useStore((s) => s.toast);
-  const [busy, setBusy] = useState(null); // 'sample' | 'import' | projectId
+  const [busy, setBusy] = useState(null); // 'sample' | 'media' | projectId
   const [menu, setMenu] = useState(null); // { item, x, y }
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -291,9 +156,23 @@ export default function StartPage({ onOpenLibrary }) {
   const nonce = useMemo(() => Date.now(), [projectList]);
   const closeMenu = useMemo(() => () => setMenu(null), []);
   const done = () => { if (mounted.current) setBusy(null); };
+  const actionsBusy = !!busy || workspaceSwitching;
+
+  const chooseWorkspace = async () => {
+    if (actionsBusy) return;
+    setBusy('workspace');
+    try {
+      const folder = await api.call('dialog:openFolder', { title: tr('start.chooseWorkspace'), defaultPath: workspace });
+      if (folder) await useStore.getState().switchWorkspace(folder);
+    } catch (error) {
+      toast(tr('start.workspaceFailed', { error: error.message }), 'error');
+    } finally {
+      done();
+    }
+  };
 
   const openItem = async (item) => {
-    if (busy) return;
+    if (actionsBusy) return;
     setBusy(item.id);
     try {
       await useStore.getState().openProject(item.id);
@@ -305,14 +184,13 @@ export default function StartPage({ onOpenLibrary }) {
   };
 
   const createSample = async () => {
-    if (busy) return;
+    if (actionsBusy) return;
     setBusy('sample');
     try {
       const seed = createSampleProject({ appInfo: useStore.getState().appInfo });
       const st = useStore.getState();
       await st.newProject({ project: seed, name: seed.name || tr('start.sampleCta'), aspect: seed.settings && seed.settings.aspect });
       const r = useStore.getState().commit((p) => buildFirstCut(p).project, tr('start.toast.sampleFirstCutLabel'));
-      useStore.getState().setMode('create');
       if (r.ok) toast(tr('start.toast.sampleReady'), 'ok', 4000, { key: 'sample-ready' });
       else toast(tr('start.toast.samplePartial', { errors: (r.errors || []).join('; ') }), 'warn');
     } catch (e) {
@@ -322,27 +200,21 @@ export default function StartPage({ onOpenLibrary }) {
     }
   };
 
-  const importJson = async () => {
-    if (busy) return;
-    setBusy('import');
+  const startWithMedia = async () => {
+    if (actionsBusy) return;
+    setBusy('media');
     try {
-      const filters = [{ name: tr('start.projectFileFilter'), extensions: ['ffproj', 'json'] }];
-      const files = await api.call('dialog:openFiles', { title: tr('start.toast.importDialogTitle'), multi: false, filters });
-      if (!files || !files.length) return;
-      const imported = await api.call('project:importJson', { path: files[0] });
-      if (!imported) throw new Error(tr('start.toast.importEmpty'));
-      const st = useStore.getState();
-      await st.refreshProjects();
-      const exists = imported.id && useStore.getState().projectList.some((p) => p.id === imported.id);
-      if (exists) await st.openProject(imported.id);
-      else {
-        await st.newProject({ project: imported, name: imported.name });
-        const paths = Object.values(imported.assets || {}).map((a) => a && a.path).filter(Boolean);
-        if (paths.length) await api.call('media:register', { paths }).catch(() => {});
-      }
-      toast(tr('start.toast.importOk', { name: imported.name || tr('app.untitledProject') }), 'ok');
-    } catch (e) {
-      toast(tr('start.toast.importFailed', { error: e.message }), 'error');
+      const paths = await api.call('dialog:openFiles', {
+        title: tr('start.importMedia'),
+        multi: true,
+        filters: [
+          { name: tr('start.mediaFilter'), extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg'] },
+        ],
+      });
+      if (!paths?.length) return;
+      openDialog('newProject', { paths });
+    } catch (error) {
+      toast(tr('start.toast.importFailed', { error: error.message }), 'error');
     } finally {
       done();
     }
@@ -391,9 +263,7 @@ export default function StartPage({ onOpenLibrary }) {
       <div className="start-inner">
         <header className="sp-brandbar">
           <Logo size={30} />
-          <span className="sp-brandname">
-            {locale === 'zh-CN' ? <>镜流 <b>Frameflow</b></> : <b>Frameflow</b>}
-          </span>
+          <span className="sp-brandname"><b>Cine</b></span>
           <span className="grow" />
           <LocaleToggle />
           <Button variant="ghost" size="sm" icon="settings" onClick={() => openDialog('settings')}>{tr('start.settings')}</Button>
@@ -405,25 +275,20 @@ export default function StartPage({ onOpenLibrary }) {
             <h1>{tr('start.heroTitle')}</h1>
             <p className="sp-lead">{tr('start.heroLead')}</p>
             <div className="sp-actions">
-              <Button variant="primary" size="lg" icon="plus" onClick={() => openDialog('newProject')} disabled={!!busy}>{tr('start.newProject')}</Button>
-              <Button variant="ai" size="lg" icon={busy === 'sample' ? undefined : 'sparkles'} onClick={createSample} disabled={!!busy} data-sample="hero">
-                {busy === 'sample' ? <><Spinner ai /> {tr('start.sampleBusy')}</> : tr('start.sampleCta')}
+              <Button variant="primary" size="lg" icon="upload" onClick={startWithMedia} disabled={actionsBusy}>{tr('start.importMedia')}</Button>
+              <Button variant="secondary" size="lg" icon={busy === 'sample' ? undefined : 'film'} onClick={createSample} disabled={actionsBusy} data-sample="hero">
+                {busy === 'sample' ? <><Spinner /> {tr('start.sampleBusy')}</> : tr('start.sampleCta')}
               </Button>
             </div>
-            <div className="sp-subactions">
-              <Button variant="ghost" size="sm" icon="book" onClick={onOpenLibrary} disabled={!!busy}>{tr('start.openLibrary')}</Button>
-              <Button variant="ghost" size="sm" icon={busy === 'import' ? undefined : 'upload'} onClick={importJson} disabled={!!busy}>
-                {busy === 'import' ? <><Spinner /> {tr('start.importing')}</> : tr('start.importProject')}
-              </Button>
+            <div className="sp-workspace">
+              <span className="sp-workspace-path" title={workspace}><Icon name="folder" size={14} />{tr('start.workspace')}<b className="ellipsis mono">{workspace}</b></span>
+              <Button variant="ghost" size="sm" onClick={chooseWorkspace} disabled={actionsBusy}>{tr('start.chooseWorkspace')}</Button>
+              {savedWorkspace && savedWorkspace !== workspace && (
+                <Button variant="ghost" size="sm" onClick={() => useStore.getState().switchWorkspace('')} disabled={actionsBusy}>{tr('start.savedWorkspace')}</Button>
+              )}
             </div>
-            <EnvNotices />
           </div>
         </section>
-
-        <FlowSteps />
-        <p className="sp-honest">
-          <Icon name="eye" size={13} /> {tr('start.honest')}
-        </p>
 
         <section className="sp-recent">
           <div className="sp-section-head">
@@ -434,17 +299,7 @@ export default function StartPage({ onOpenLibrary }) {
               </span>
             )}
           </div>
-          {list.length === 0 ? (
-            <div className="proj-grid sp-empty-grid">
-              <SampleCard busy={busy === 'sample'} disabled={!!busy} onOpen={createSample} />
-              <button type="button" className="sp-new-card" onClick={() => openDialog('newProject')} disabled={!!busy}>
-                <span className="sp-new-icon" aria-hidden="true"><Icon name="plus" size={22} /></span>
-                <span className="sp-new-title">{tr('start.newProject')}</span>
-                <span className="sp-new-desc">{tr('start.emptyNewDesc')}</span>
-              </button>
-              <p className="sp-empty-hint">{tr('start.emptyHint')}</p>
-            </div>
-          ) : (
+          {list.length === 0 ? <p className="sp-empty-hint">{tr('start.emptyHint')}</p> : (
             <div className="proj-grid">
               {list.map((item) => (
                 <ProjectCard

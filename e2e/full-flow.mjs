@@ -217,7 +217,6 @@ try {
   });
 
   await step('02 进入精修', async () => {
-    if (!(await clickAny([win.locator('[data-mode="refine"]'), win.getByRole('tab', { name: '精修' }), byText('精修')], 15000))) throw new Error('找不到「精修」入口');
     const ok = await waitFor(async () => (await count('[data-lane="video"]')) > 0, 15000);
     if (!ok) throw new Error('精修时间线没有出现');
     await win.waitForTimeout(1500);
@@ -322,10 +321,11 @@ try {
 
   await step('06 导出 mp4', async () => {
     await closeOverlays();
-    if (!(await clickAny([win.locator('[data-tour="export"]'), win.getByRole('button', { name: '导出', exact: true })], 5000))) throw new Error('找不到导出按钮');
-    await win.waitForTimeout(800);
+    const exportModal = win.getByRole('dialog', { name: '导出', exact: true });
+    await win.getByRole('button', { name: '导出', exact: true }).click();
+    await exportModal.waitFor({ timeout: 7000 });
     await shot('06-export-dialog');
-    const go = await firstVisible([win.getByRole('button', { name: '开始导出' }), win.getByRole('button', { name: '仍然导出' })], 5000);
+    const go = await firstVisible([exportModal.getByRole('button', { name: '开始导出' }), exportModal.getByRole('button', { name: '仍然导出' })], 5000);
     if (!go) throw new Error('导出对话框没有「开始导出」');
     // 主线程没有空闲时间时，导出仍应能在 Worker 中编码 JPEG。
     await win.evaluate(() => {

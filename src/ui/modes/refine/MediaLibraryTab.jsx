@@ -43,7 +43,7 @@ export default function MediaLibraryTab({ query, active }) {
   return (
     <div className="mp-tab">
       <div className="mp-toolbar">
-        <span className="xs muted grow">拆片下载的视频、联网保存到库的素材，所有项目共用。</span>
+        <span className="xs muted grow">素材库</span>
         <Button size="sm" variant="ghost" icon="refresh" title="刷新素材库" onClick={() => setNonce((n) => n + 1)} disabled={state.loading} />
       </div>
 

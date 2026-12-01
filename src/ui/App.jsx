@@ -14,27 +14,16 @@ import Toasts from './components/Toasts.jsx';
 import StatusBar from './components/StatusBar.jsx';
 import Coachmark from './components/Coachmark.jsx';
 import ConsentHost from './dialogs/ConsentDialog.jsx';
+import ExportDialog from './dialogs/ExportDialog.jsx';
 import { comboFromEvent, firesInInput, isTypingTarget, keymapFor, shortcutById } from './shortcuts/customKeys.js';
 
-// 按需加载：三个模式与各对话框拆成独立 chunk，首屏只加载外壳
+// 按需加载编辑界面和非导出对话框。
 const SettingsDialog = lazy(() => import('./dialogs/SettingsDialog.jsx'));
-const ExportDialog = lazy(() => import('./dialogs/ExportDialog.jsx'));
+const EditingPlanDialog = lazy(() => import('./dialogs/EditingPlanDialog.jsx'));
 const HelpDialog = lazy(() => import('./dialogs/HelpDialog.jsx'));
 const NewProjectDialog = lazy(() => import('./dialogs/NewProjectDialog.jsx'));
 const ShortcutsDialog = lazy(() => import('./dialogs/ShortcutsDialog.jsx'));
-const CreateMode = lazy(() => import('./modes/create/CreateMode.jsx'));
 const RefineMode = lazy(() => import('./modes/refine/RefineMode.jsx'));
-const LibraryMode = lazy(() => import('./modes/library/LibraryMode.jsx'));
-
-/** 空闲时预取各模式代码，切换时无白屏 */
-function prefetchModes() {
-  const run = () => {
-    import('./modes/create/CreateMode.jsx').catch(() => {});
-    import('./modes/refine/RefineMode.jsx').catch(() => {});
-    import('./modes/library/LibraryMode.jsx').catch(() => {});
-  };
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 4000 }); else setTimeout(run, 1500);
-}
 
 function ModeLoading() {
   const tr = useT();
@@ -135,12 +124,11 @@ class ErrorBoundary extends Component {
 // 启动画面
 // ---------------------------------------------------------------------------
 function Splash() {
-  const locale = useLocale();
   const tr = useT();
   return (
     <div className="splash">
       <Logo size={64} />
-      <div className="splash-name">{locale === 'zh-CN' ? <>镜流 <b>Frameflow</b></> : <b>Frameflow</b>}</div>
+      <div className="splash-name"><b>Cine</b></div>
       <div className="splash-sub">{tr('app.tagline')}</div>
       <div className="splash-bar"><ProgressBar indeterminate /></div>
     </div>
@@ -213,21 +201,6 @@ function useGlobalShortcuts() {
         case 'settings':
           e.preventDefault();
           st.openDialog('settings');
-          break;
-        case 'modeCreate':
-          if (!st.project) return;
-          e.preventDefault();
-          st.setMode('create');
-          break;
-        case 'modeRefine':
-          if (!st.project) return;
-          e.preventDefault();
-          st.setMode('refine');
-          break;
-        case 'modeLibrary':
-          if (!st.project) return;
-          e.preventDefault();
-          st.setMode('library');
           break;
         default:
           break;
@@ -324,13 +297,6 @@ function DropHint({ hasProject }) {
 // ---------------------------------------------------------------------------
 // 当前模式（条件渲染：隐藏的模式不跑渲染循环，也不会抢快捷键）
 // ---------------------------------------------------------------------------
-function ModeView({ mode }) {
-  let view = <CreateMode />;
-  if (mode === 'refine') view = <RefineMode />;
-  else if (mode === 'library') view = <LibraryMode />;
-  return <Suspense fallback={<ModeLoading />}>{view}</Suspense>;
-}
-
 function Dialogs() {
   const dialogs = useStore((s) => s.dialogs);
   const hasProject = useStore((s) => !!s.project);
@@ -340,7 +306,8 @@ function Dialogs() {
       {dialogs.settings && <SettingsDialog initialTab={typeof dialogs.settings === 'string' ? dialogs.settings : undefined} onClose={() => closeDialog('settings')} />}
       {dialogs.help && <HelpDialog onClose={() => closeDialog('help')} />}
       {dialogs.shortcuts && <ShortcutsDialog onClose={() => closeDialog('shortcuts')} />}
-      {dialogs.newProject && <NewProjectDialog onClose={() => closeDialog('newProject')} />}
+      {dialogs.newProject && <NewProjectDialog paths={dialogs.newProject.paths} onClose={() => closeDialog('newProject')} />}
+      {dialogs.editingPlan && hasProject && <EditingPlanDialog onClose={() => closeDialog('editingPlan')} />}
       {dialogs.export && hasProject && <ExportDialog onClose={() => closeDialog('export')} />}
     </Suspense>
   );
@@ -351,17 +318,15 @@ export default function App() {
   const settingsLocale = useStore((s) => s.settings && s.settings.ui && s.settings.ui.locale);
   const projectId = useStore((s) => (s.project ? s.project.id : null));
   const projectName = useStore((s) => (s.project ? s.project.name : ''));
-  const mode = useStore((s) => s.mode);
   const locale = useLocale();
   const tr = useT();
-  const [libraryOnly, setLibraryOnly] = useState(false);
   const started = useRef(false);
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     useStore.getState().init();
-    prefetchModes();
+    import('./modes/refine/RefineMode.jsx').catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -375,7 +340,6 @@ export default function App() {
     return () => window.removeEventListener('ff:open-shortcuts', onOpenShortcuts);
   }, []);
 
-  useEffect(() => { if (projectId) setLibraryOnly(false); }, [projectId]);
   useEffect(() => {
     const brand = tr('app.brand');
     document.title = projectId ? `${projectName || tr('app.untitledProject')} — ${brand}` : brand;
@@ -392,28 +356,16 @@ export default function App() {
       <>
         <TopBar />
         <main className="app-main">
-          <ErrorBoundary resetKey={`${projectId}:${mode}`} allowHome locale={locale}>
-            <div className="mode-host" key={`${projectId}:${mode}`}><ModeView mode={mode} /></div>
+          <ErrorBoundary resetKey={projectId} allowHome locale={locale}>
+            <div className="mode-host" key={projectId}><Suspense fallback={<ModeLoading />}><RefineMode /></Suspense></div>
           </ErrorBoundary>
         </main>
         <StatusBar />
-        <Coachmark key={mode} mode={mode} />
-      </>
-    );
-  } else if (libraryOnly) {
-    body = (
-      <>
-        <TopBar standalone onExitStandalone={() => setLibraryOnly(false)} />
-        <main className="app-main">
-          <ErrorBoundary resetKey="library-only" locale={locale}>
-            <div className="mode-host"><Suspense fallback={<ModeLoading />}><LibraryMode /></Suspense></div>
-          </ErrorBoundary>
-        </main>
-        <StatusBar />
+        <Coachmark key={projectId} mode="refine" />
       </>
     );
   } else {
-    body = <StartPage onOpenLibrary={() => setLibraryOnly(true)} />;
+    body = <StartPage />;
   }
 
   return (
@@ -422,7 +374,7 @@ export default function App() {
         {body}
         <Dialogs />
         <ConsentHost />
-        <div className={'shell-corner' + (projectId || libraryOnly ? ' with-status' : '') + (projectId && mode === 'create' ? ' avoid-pace' : '')}>
+        <div className={'shell-corner' + (projectId ? ' with-status' : '')}>
           <Toasts />
         </div>
         {dragging && <DropHint hasProject={!!projectId} />}

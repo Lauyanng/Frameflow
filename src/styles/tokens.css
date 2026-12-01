@@ -7,27 +7,38 @@
   color-scheme: dark;
   accent-color: var(--accent);   /* 原生复选框 / 单选 / 滑杆跟随主色 */
 
-  /* ---- 背景 6 级 ---- */
-  --bg-0: #0e0e10;       /* 最底层：时间线、监视器四周 */
-  --bg-1: #161618;       /* 面板 */
-  --bg-2: #1e1f22;       /* 卡片 / 输入框 */
-  --bg-3: #27282c;       /* 悬停 */
-  --bg-4: #303135;       /* 按下 / 选中底（兼容） */
-  --bg-5: #3a3b40;       /* 浮在 bg-4 之上的悬停（例如圆形图标按钮） */
-  --viewer: #0a0a0b;
-  --scrim: rgba(4, 4, 6, 0.62);        /* 对话框遮罩 */
-  --scrim-soft: rgba(0, 0, 0, 0.32);   /* 抽屉遮罩 */
+  /* ---- 背景 6 级（Cine 曜石紫黑景深阶梯） ---- */
+  --bg-0: #09080f;       /* 最底层：深邃画布 */
+  --bg-1: #111019;       /* 面板基座 */
+  --bg-2: #191824;       /* 悬浮卡片 / 次级层 */
+  --bg-3: #222130;       /* 悬停浮起 */
+  --bg-4: #2b2a3c;       /* 按下 / 选中底 */
+  --bg-5: #353449;       /* 高位悬停 */
+  --viewer: #060609;
+  --scrim: rgba(4, 4, 9, 0.58);        /* 对话框磨砂遮罩 */
+  --scrim-soft: rgba(4, 4, 9, 0.30);   /* 抽屉磨砂遮罩 */
+
+  /* ---- 磨砂玻璃与景深表面 ---- */
+  --glass-bg: rgba(18, 17, 27, 0.74);
+  --glass-bg-strong: rgba(25, 24, 37, 0.84);
+  --glass-bg-deep: rgba(11, 10, 17, 0.78);
+  --glass-bg-card: rgba(27, 26, 39, 0.68);
+  --glass-blur: blur(18px) saturate(145%);
+  --glass-blur-sm: blur(12px) saturate(135%);
+  --glass-blur-lg: blur(26px) saturate(155%);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --glass-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 
   /* ---- 半透明叠加：任何底色上都能用的悬停 / 按下 ---- */
-  --fill-1: rgba(255, 255, 255, 0.04);
-  --fill-2: rgba(255, 255, 255, 0.07);
-  --fill-3: rgba(255, 255, 255, 0.11);
+  --fill-1: rgba(255, 255, 255, 0.045);
+  --fill-2: rgba(255, 255, 255, 0.08);
+  --fill-3: rgba(255, 255, 255, 0.13);
   --hover-bg: var(--fill-2);
 
-  /* ---- 线 ---- */
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.13);
-  --line-hover: rgba(255, 255, 255, 0.2);
+  /* ---- 极微弱分割线（仅用于刻度/极细微层次，不再做硬边框） ---- */
+  --line: rgba(255, 255, 255, 0.045);
+  --line-strong: rgba(255, 255, 255, 0.095);
+  --line-hover: rgba(255, 255, 255, 0.17);
   --line-2: var(--line-strong);   /* 兼容旧名 */
 
   /* ---- 文字（对比度：bg-0 / bg-1 / bg-2 / bg-3） ----
@@ -42,24 +53,25 @@
   --fg-2: var(--text-2);
   --fg-3: var(--text-3);
 
-  /* ---- 主色：唯一强调色 ---- */
-  --accent: #c8e250;
-  --accent-hover: #d6ec6c;
-  --accent-press: #b4cc3f;
-  --accent-ink: #15170b;
-  --accent-soft: rgba(200, 226, 80, 0.13);
-  --accent-line: rgba(200, 226, 80, 0.45);
-  --accent-glow: rgba(200, 226, 80, 0.55);   /* 主按钮下方的光晕 */
-  --focus-ring: var(--accent);               /* 键盘焦点环（:focus-visible） */
-  --sel-ring: inset 0 0 0 2px var(--accent); /* 选中描边（box-shadow，向内画，不会被 overflow 裁掉） */
+  /* ---- 主色：Cine 暖琥珀金（与品牌紫金流光呼应） ---- */
+  --accent: #f3bc70;
+  --accent-hover: #ffcf8a;
+  --accent-press: #dda456;
+  --accent-ink: #1a1106;
+  --accent-soft: rgba(243, 188, 112, 0.15);
+  --accent-line: rgba(243, 188, 112, 0.48);
+  --accent-glow: rgba(243, 188, 112, 0.52);   /* 主按钮下方的光晕 */
+  --focus-ring: var(--accent);                 /* 键盘焦点环（:focus-visible） */
+  --sel-ring: inset 0 0 0 2px var(--accent);   /* 选中描边（box-shadow，向内画，不会被 overflow 裁掉） */
 
-  /* ---- AI ---- */
-  --ai: #9d8cff;
-  --ai-hover: #b3a6ff;
-  --ai-ink: #140f33;
-  --ai-soft: rgba(157, 140, 255, 0.14);
-  --ai-soft-hover: rgba(157, 140, 255, 0.24);
-  --ai-line: rgba(157, 140, 255, 0.42);
+  /* ---- AI：Cine 鸢尾紫 ---- */
+  --ai: #9c86ff;
+  --ai-hover: #b4a3ff;
+  --ai-ink: #130d30;
+  --ai-soft: rgba(156, 134, 255, 0.16);
+  --ai-soft-hover: rgba(156, 134, 255, 0.25);
+  --ai-line: rgba(156, 134, 255, 0.45);
+  --ai-glow: rgba(156, 134, 255, 0.44);
   --violet: var(--ai);            /* 兼容旧名 */
   --violet-soft: var(--ai-soft);
 
@@ -103,10 +115,20 @@
   --control-h-sm: 24px; --control-h: 30px; --control-h-lg: 38px;
   --control-radius: var(--radius-s); --control-radius-sm: var(--radius-xs);
 
-  /* ---- 阴影 ---- */
-  --shadow-s: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.45);
-  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 30px -6px rgba(0, 0, 0, 0.55);
-  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 18px 48px -8px rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.35);
+  /* ---- 阴影与景深（替代硬边框） ---- */
+  --shadow-well: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+  --shadow-s: 0 2px 6px -1px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.56), 0 3px 10px -2px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --shadow-float: 0 22px 56px -10px rgba(0, 0, 0, 0.72), 0 8px 20px -4px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-panel: 0 12px 32px -12px rgba(0, 0, 0, 0.62), 0 2px 8px -2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --shadow-card: 0 6px 18px -6px rgba(0, 0, 0, 0.48), 0 2px 5px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --shadow-card-hover: 0 14px 32px -8px rgba(0, 0, 0, 0.62), 0 4px 12px -2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  /* 选中态质感（无方框无亮边 · 柔和暮紫磨砂浮光） */
+  --sel-surface: rgba(156, 134, 255, 0.16);
+  --sel-glow: 0 8px 22px -8px rgba(156, 134, 255, 0.34), 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+  --sel-glow-sm: 0 4px 14px -5px rgba(156, 134, 255, 0.28), 0 2px 6px -2px rgba(0, 0, 0, 0.36);
+  --sel-surface-ai: rgba(156, 134, 255, 0.18);
+  --sel-glow-ai: 0 8px 22px -8px rgba(156, 134, 255, 0.36), 0 4px 12px -4px rgba(0, 0, 0, 0.45);
   /* 层级高度：1 卡片 · 2 菜单 / 提示 · 3 对话框 / 抽屉 */
   --elev-1: var(--shadow-s); --elev-2: var(--shadow); --elev-3: var(--shadow-float);
 
@@ -115,16 +137,18 @@
   --font-mono: "Cascadia Mono", "Consolas", "SF Mono", "Microsoft YaHei UI", monospace;
 
   /* ---- 浮层 / 滚动条 ---- */
-  --tooltip-bg: #2b2c30;
+  --tooltip-bg: #242333;
   --scrollbar: rgba(255, 255, 255, 0.12);
   --scrollbar-hover: rgba(255, 255, 255, 0.22);
 
   /* ---- 尺寸 / 动效 / 层级 ---- */
   --topbar-h: 48px;
   --statusbar-h: 24px;
-  --dur-1: 80ms; --dur-2: 120ms; --dur-3: 180ms; --dur-4: 240ms;
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 90ms; --dur-2: 150ms; --dur-3: 220ms; --dur-4: 280ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   --z-topbar: 20; --z-drawer: 50; --z-modal: 100; --z-menu: 120; --z-toast: 130; --z-tour: 140; --z-tooltip: 150;
 }
 

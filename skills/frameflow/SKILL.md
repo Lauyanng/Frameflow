@@ -1,6 +1,6 @@
 ---
 name: frameflow
-description: Inspect, create, storyboard, edit, break down videos, search zero-key stock media, and export captions or render plans for Frameflow (.ffproj) video projects using the zero-daemon CLI. Activate whenever the user works with a .ffproj file, asks to edit a Frameflow timeline, generate a storyboard/first cut, analyze a video's shots, find free stock footage, or export SRT subtitles.
+description: Inspect, create, storyboard, edit, break down videos, search zero-key stock media, and export captions or render plans for Frameflow (.ffproj) video projects using the zero-daemon CLI. Also launches the Cine desktop app from requests such as “打开 Cine” or “启动 Cine”. Activate whenever the user works with a .ffproj file, asks to edit a Frameflow timeline, generate a storyboard/first cut, analyze a video's shots, find free stock footage, or export SRT subtitles.
 ---
 
 # Frameflow Video Workstation Skill
@@ -18,7 +18,44 @@ Resolve `<repoRoot>` dynamically from this skill file's own location:
   ```
 - Always prefer `--json` for structured, machine-readable output.
 
+## Open the Cine Desktop App
+
+When the user says “打开 Cine”, “启动 Cine”, or asks to open the Cine desktop editor, launch it directly and verify that a Cine window appears. Resolve the current agent conversation’s workspace before changing the shell working directory. Use the workspace provided by the agent host (for Codex, the current conversation's environment `cwd`), even if the shell command runs from the Cine checkout. If the host has no workspace, pass an empty value and Cine uses its saved workspace.
+
+From Windows PowerShell, replace `<repoRoot>` with the resolved checkout path and `<agentWorkspace>` with the conversation workspace:
+
+```powershell
+$cineRoot = '<repoRoot>'
+$cineElectron = [IO.Path]::GetFullPath((Join-Path $cineRoot 'node_modules/electron/dist/electron.exe'))
+$cineWindow = Get-Process electron -ErrorAction SilentlyContinue |
+  Where-Object { $_.Path -eq $cineElectron -and $_.MainWindowTitle -match 'Cine' }
+$previousCineWorkspace = $env:CINE_WORKSPACE
+try {
+  $env:CINE_WORKSPACE = '<agentWorkspace>'
+  if ($cineWindow) {
+    Start-Process -FilePath $cineElectron -ArgumentList '.' -WorkingDirectory $cineRoot
+  } else {
+    Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList 'scripts/dev.mjs' -WorkingDirectory $cineRoot -WindowStyle Hidden
+  }
+} finally {
+  $env:CINE_WORKSPACE = $previousCineWorkspace
+}
+```
+
+Cine stores its data under `<agentWorkspace>/Cine` and shows the active path on its home screen. The windows are single-instance. Opening with another workspace asks the existing window to switch after saving its current project. If an editing dialog or job prevents switching, Cine shows a message. Check for the window with `Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Cine' }` and allow time on cold start. This launch request needs only the desktop launcher.
+
 ## Core Editing Workflow (Follow Strictly in Order)
+
+### Report Activity in Cine
+
+When doing a user-requested edit in an open Cine project, use the exact path from Live Watch. Set a short message in the user's language before reading or changing the project, update it at meaningful steps, and clear it when finished or when handing control back to the user. Examples include “正在查看素材”, “正在修改第二镜时长”, and “正在组装初剪”. Report the actual action in progress.
+
+```powershell
+node "<repoRoot>/bin/frameflow.mjs" agent-status "<project>" --message "正在修改第二镜时长" --json
+node "<repoRoot>/bin/frameflow.mjs" agent-status "<project>" --clear --json
+```
+
+MCP clients can use `frameflow_agent_status` with `filePath` and `message` (empty to clear). The status is separate from the project's contents and expires after five minutes. Refresh it if a stage runs longer.
 
 ### Step 1 — Inspect (or Initialize) First
 Never guess clip IDs, asset IDs, durations, track locks, or storyboard shots. Always inspect first:
@@ -33,6 +70,8 @@ node "<repoRoot>/bin/frameflow.mjs" inspect "<project.ffproj>" --focus 0..15 --j
 # Or create a brand-new .ffproj project
 node "<repoRoot>/bin/frameflow.mjs" init "<project.ffproj>" --name "My Video" --aspect 16:9 --json
 ```
+
+When the user marks a range in Cine with “交给 Agent 修改” and asks to edit “这一段”, use the current `agentRange` from `inspect --json` (or `frameflow_inspect`). It provides timeline seconds `start` and `end`, plus the overlapping `clipIds`. The mark gives context, and the user supplies the edit request in the conversation. Respect the exact endpoints when the user asks to affect only that time span. If `agentRange` is null, the user can mark the range again or specify the timestamps.
 
 ### Step 2 — Discover Valid Ops Before Composing Edits
 Before constructing any edit batch, query the live engine schema to confirm exact op names, parameter shapes, ranges, and enums:
@@ -75,6 +114,18 @@ Frameflow enforces a deterministic local safety gate (`needsConfirm`) that block
 **Hard rule:** If `--dry-run` or `apply` reports `needsConfirm: true` / `CONFIRM_REQUIRED`, **STOP**. Show the exact `confirmReasons` and `diffSummary` to the user and ask for explicit approval. **NEVER pass `--allow-destructive` without explicit user confirmation.**
 
 ---
+
+## Save an Agreed Editing Plan
+
+When the user asks for a script or shots to review in Cine, save the agreed text and ordered shots through the existing apply workflow using `setEditingPlan`. Example operation:
+
+```json
+{ "type": "setEditingPlan", "script": "Agreed narration", "shots": [
+  { "title": "Opening", "assetId": "<id from inspect>", "sourceIn": 1, "sourceOut": 4, "caption": "Opening text", "voiceover": "Agreed line" }
+] }
+```
+
+Omit the asset and source times for shots that have not been filmed. For an existing plan, preserve the IDs from `inspect`. Treat any reference timing in `brief.referenceSummary` as a guide for the edit. The plan appears in Cine under Script and Shots. Leave timeline assembly to the user's confirmation in the desktop app.
 
 ## Full Command Playbook
 

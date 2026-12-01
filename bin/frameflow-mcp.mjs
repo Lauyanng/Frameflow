@@ -40,6 +40,7 @@ import { loadProject } from '../src/engine/migrations.js';
 import { EXT_OPS, OP_TYPES, PASTE_KEYS, applyOps } from '../src/engine/ops.js';
 import { projectSummary } from '../src/engine/summary.js';
 import { layoutVideo, overlayDuration, projectDuration, trackFlags } from '../src/engine/timeline.js';
+import { activeAgentRange } from '../src/engine/agentRange.js';
 import { buildFirstCut } from '../src/engine/firstcut.js';
 import { textsToSrt } from '../src/engine/captions.js';
 import { EASES, KEY_PATHS } from '../src/engine/keyframes.js';
@@ -50,6 +51,8 @@ import { extractBriefPatch, localDirectorReply, localStoryboard } from '../src/a
 const require = createRequire(import.meta.url);
 const urlSafety = require('../electron/lib/urlSafety.cjs');
 const webIpc = require('../electron/ipc/web.cjs');
+const { statusPath, statusPayload } = require('../electron/lib/agentStatus.cjs');
+const { readAgentRange } = require('../electron/lib/agentRange.cjs');
 
 // Ensure stdout stays strictly pure JSON-RPC 2.0 even if anything invokes console.log.
 const logErr = (...args) => {
@@ -316,7 +319,7 @@ function r3(v) {
 // ---------------------------------------------------------------------------
 // Ops schema catalog (grounded directly in src/engine/ops.js & model.js)
 // ---------------------------------------------------------------------------
-const GLOBAL_OPS = ['insertAsset', 'addText', 'updateText', 'removeText', 'addAudio', 'updateAudio', 'removeAudio', 'setProject'];
+const GLOBAL_OPS = ['insertAsset', 'addText', 'updateText', 'removeText', 'addAudio', 'updateAudio', 'removeAudio', 'setProject', 'setEditingPlan'];
 const EXT_SET = new Set(EXT_OPS);
 const GLOBAL_SET = new Set(GLOBAL_OPS);
 const CLIP_OPS = OP_TYPES.filter((t) => !GLOBAL_SET.has(t) && !EXT_SET.has(t));
@@ -336,6 +339,7 @@ function buildOpsSchemaPayload() {
       'Headless CLI/MCP has no UI selection (selectedClipIds is empty). Always specify explicit targets for clipOps.',
       'Valid target shapes: { mode: "index", indices: [1, 2] } (1-based), { mode: "ids", ids: ["clp_..."] }, or { mode: "all" }.',
       'extOps locate clips via id, ids, at (seconds), or fallback target.',
+      'setEditingPlan accepts script and ordered shots with title, action, voiceover, caption, assetId, sourceIn and sourceOut. It writes the plan without assembling the timeline.',
       'First clip (index 1) transitionIn.type only accepts: cut, dip-black, dip-white, crossfade.',
     ],
     enums: {
@@ -435,12 +439,12 @@ function buildOpsSchemaPayload() {
 }
 
 // ---------------------------------------------------------------------------
-// Tool definitions (6 minimal, strictly typed tools)
+// Tool definitions
 // ---------------------------------------------------------------------------
 const ALL_TOOLS = [
   {
     name: 'frameflow_inspect',
-    description: 'Load and migrate a Frameflow .ffproj project file, returning a compact text summary plus structured clips, texts, audios, overlays, markers, assets, and storyboard.',
+    description: 'Read a Frameflow project, including clips, assets, storyboard, and any agentRange marked by the user in Cine. Use agentRange to locate the section when the user refers to their marked range.',
     readonly: true,
     inputSchema: {
       type: 'object',
@@ -463,11 +467,25 @@ const ALL_TOOLS = [
   },
   {
     name: 'frameflow_ops_schema',
-    description: 'Return all 55 supported Frameflow Ops (OP_TYPES), enums, limits, targeting notes, and categorized JSON examples before calling frameflow_apply_ops.',
+    description: 'Return all supported Frameflow Ops (OP_TYPES), enums, limits, targeting notes, and categorized JSON examples before calling frameflow_apply_ops.',
     readonly: true,
     inputSchema: {
       type: 'object',
       properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'frameflow_agent_status',
+    description: 'Show a short activity message in the Cine status bar for this project. Set it before a user-requested edit, update it as the step changes, and clear it when the work ends. Does not modify the project. Messages expire after five minutes.',
+    readonly: false,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filePath: { type: 'string' },
+        message: { type: 'string', maxLength: 120, description: 'Current activity, or an empty string to show the waiting state.' },
+      },
+      required: ['filePath', 'message'],
       additionalProperties: false,
     },
   },
@@ -559,7 +577,9 @@ async function handleInspect(args = {}) {
     : undefined;
   const layout = layoutVideo(project);
   const duration = r3(projectDuration(project, layout));
-  const summary = projectSummary(project, focus ? { focus } : {});
+  const selected = activeAgentRange(project, readAgentRange(resolved), layout);
+  const agentRange = selected && { start: selected.start, end: selected.end, clipIds: selected.clipIds };
+  const summary = projectSummary(project, { focus: focus || agentRange });
 
   const clips = layout.map(({ clip, index, start, end, duration: dur }) => ({
     index: index + 1,
@@ -667,6 +687,10 @@ async function handleInspect(args = {}) {
     look: s.look,
     transitionIn: s.transitionIn,
     caption: s.caption || '',
+    voiceover: s.voiceover || '',
+    action: s.action || '',
+    sourceIn: s.sourceIn ?? 0,
+    sourceOut: s.sourceOut ?? null,
     status: s.status || 'planned',
     assetId: s.assetId || null,
   }));
@@ -680,6 +704,7 @@ async function handleInspect(args = {}) {
     migrated,
     repairs,
     migrationNotes: notes,
+    agentRange,
     updatedAt: project.updatedAt || null,
     meta: project.meta || null,
     settings: project.settings,
@@ -755,7 +780,8 @@ async function handleApplyOps(args = {}) {
 
   const after = applied.project;
   const diff = diffProject(before, after);
-  const diffSummary = summarizeDiff(diff);
+  const diffSummary = args.ops.some(op => op.type === 'setEditingPlan')
+    ? [...summarizeDiff(diff), '更新脚本与分镜'] : summarizeDiff(diff);
   const confirm = needsConfirm({ ops: args.ops, before, after, diff });
 
   if (dryRun) {
@@ -1031,6 +1057,13 @@ const TOOL_HANDLERS = {
   frameflow_inspect: handleInspect,
   frameflow_ops_schema: handleOpsSchema,
   frameflow_apply_ops: handleApplyOps,
+  async frameflow_agent_status({ filePath, message } = {}) {
+    if (READONLY) throw new Error('Server is running in --readonly mode.');
+    const status = statusPayload(message);
+    const { resolved } = readAndLoadProject(filePath);
+    await atomicWriteText(statusPath(resolved), JSON.stringify(status));
+    return { ok: true, ...status };
+  },
   frameflow_storyboard: handleStoryboard,
   frameflow_stock_search: handleStockSearch,
   frameflow_export_srt: handleExportSrt,

@@ -26,7 +26,7 @@ function Welcome({ disabled, localOnly }) {
     <div className="cr-welcome">
       <div className="cr-welcome-icon"><Icon name="sparkles" size={22} /></div>
       <h3>想拍点什么？</h3>
-      <p>用大白话说就行。我会先问几个关键问题，再帮你写好简报和分镜，告诉你每个镜头怎么拍。</p>
+      <p>用大白话说就行。我会先问几个关键问题，再帮你写好创意和分镜，告诉你每个镜头怎么拍。</p>
       {localOnly && (
         <div className="cr-noai" role="note">
           <Icon name="info" size={14} />

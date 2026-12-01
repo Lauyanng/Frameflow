@@ -1,3 +1,7 @@
+## Cine in this fork
+
+Cine is a local editing workspace shared by the user and their own agent. Import footage in Cine, discuss and approve edits in the agent conversation, then preview the updated timeline in Cine. Start the source build with `npm ci` and `npm run dev` on Windows. See the [Cine change checklist](./CHANGELOG.md#cine-工作台改动清单--2026-12-01). The Frameflow material below documents the upstream project.
+
 <div align="center">
 
 <picture>

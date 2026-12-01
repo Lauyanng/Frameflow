@@ -52,8 +52,8 @@ export function InspText({ text }) {
       <div className="insp-head">
         <div className="insp-head-icon text"><Icon name="text" size={18} /></div>
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="insp-head-title ellipsis">文字 · {text.text || '（空）'}</div>
-          <div className="xs muted">{fmtTime(text.start)} 开始 · 持续 {Number(text.duration).toFixed(1)} 秒</div>
+          <div className="insp-head-title ellipsis">{text.text || '文字'}</div>
+          <div className="xs muted">{fmtTime(text.start)} · {Number(text.duration).toFixed(1)}s</div>
         </div>
         <Button size="sm" variant="ghost" icon="trash" title="删除文字" onClick={remove} disabled={dis} />
       </div>
@@ -202,7 +202,7 @@ export function InspAudioTrack({ audio }) {
         <div className="insp-head-icon audio"><Icon name="music" size={18} /></div>
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="insp-head-title ellipsis">{(asset && asset.name) || '音频'}</div>
-          <div className="xs muted">{fmtTime(audio.start)} 开始 · 长度 {fmtSecs(len)}</div>
+          <div className="xs muted">{fmtTime(audio.start)} · {fmtSecs(len)}</div>
         </div>
         <Button size="sm" variant="ghost" icon="trash" title="删除音频" onClick={remove} disabled={dis} />
       </div>

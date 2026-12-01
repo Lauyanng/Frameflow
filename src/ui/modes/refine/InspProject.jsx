@@ -33,7 +33,6 @@ export default function InspProject() {
   const settings = project.settings;
   const video = project.tracks.video;
   const memory = project.memory || { styleGuide: '', decisions: [], colorBaseline: null };
-  const decisions = Array.isArray(memory.decisions) ? memory.decisions : [];
 
   const layout = useMemo(() => { try { return layoutVideo(project) || []; } catch { return []; } }, [project.tracks.video]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = useMemo(() => { try { return projectDuration(project, layout) || 0; } catch { return 0; } }, [project.tracks, layout]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -83,13 +82,6 @@ export default function InspProject() {
     } finally { setWorking(null); }
   }
 
-  const removeDecision = (i) => {
-    useStore.getState().update((p) => {
-      const mem = p.memory || {};
-      return { ...p, memory: { ...mem, decisions: (mem.decisions || []).filter((_, k) => k !== i) } };
-    });
-  };
-
   const palette = memory.colorBaseline && Array.isArray(memory.colorBaseline.palette) ? memory.colorBaseline.palette : [];
 
   return (
@@ -98,7 +90,7 @@ export default function InspProject() {
         <div className="insp-head-icon"><Icon name="settings" size={18} /></div>
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="insp-head-title ellipsis">项目设置</div>
-          <div className="xs muted">未选中任何内容 · 点选时间线上的片段、文字或音频查看它的属性</div>
+          <div className="xs muted">{settings.width}×{settings.height} · {fmtTime(total)}</div>
         </div>
       </div>
 
@@ -110,7 +102,7 @@ export default function InspProject() {
             onChange={(aspect) => live.commit([{ type: 'setProject', target: T_NONE, settings: { aspect } }], '修改画幅')}
           />
         </InspRow>
-        <InspRow label="背景色" hint="画面未填满时露出的颜色">
+        <InspRow label="背景色">
           <ColorField value={settings.background} onPreview={(c) => live.preview(setBackground(c))} onCommit={(c) => live.commit(setBackground(c), '修改背景色')} />
         </InspRow>
         <InspRow label="帧率">
@@ -129,7 +121,7 @@ export default function InspProject() {
 
       <button type="button" className="insp-cta" onClick={() => { const st = useStore.getState(); useStore.setState({ selection: { ...st.selection, clipIds: [], textId: null, audioId: null, kind: 'caption', id: null } }); }}>
         <Icon name="text" size={16} />
-        <span className="grow"><b>字幕</b><small>{project.tracks.text.filter(isCaptionText).length ? `已有 ${project.tracks.text.filter(isCaptionText).length} 句 · 编辑 / 导出 SRT` : '自动识别人声生成字幕'}</small></span>
+        <span className="grow"><b>字幕</b><small>{project.tracks.text.filter(isCaptionText).length ? `${project.tracks.text.filter(isCaptionText).length} 句` : '识别人声'}</small></span>
         <Icon name="chevronRight" size={14} />
       </button>
 
@@ -194,38 +186,6 @@ export default function InspProject() {
         )}
       </InspSection>
 
-      <InspSection id="project-memory" title="风格指南与 AI 记忆" icon="brain" badge={decisions.length ? `${decisions.length} 条` : null}>
-        <div className="insp-subtitle first">风格指南</div>
-        <TextDraft
-          value={memory.styleGuide}
-          rows={4}
-          maxLength={4000}
-          placeholder="比如：温暖胶片感、节奏舒缓、字幕用白色小字。AI 每次修改都会遵守这里的约定。"
-          onCommit={(styleGuide) => useStore.getState().update((p) => ({ ...p, memory: { ...(p.memory || {}), styleGuide } }))}
-        />
-        {palette.length > 0 && (
-          <>
-            <div className="insp-subtitle">全片色彩基准</div>
-            <div className="insp-palette">{palette.map((c, i) => <span key={i} style={{ background: c }} title={c} />)}</div>
-          </>
-        )}
-        <div className="insp-subtitle">AI 记住的决定</div>
-        {!decisions.length ? (
-          <div className="hint">还没有记录。AI 做出影响全片的决定时会记在这里，之后的修改都会参考。</div>
-        ) : (
-          <ul className="insp-decisions">
-            {decisions.map((d, i) => (
-              <li key={i}>
-                <div className="grow selectable">
-                  <div className="small">{(d && d.text) || String(d)}</div>
-                  {d && d.at && <div className="xs muted">{fmtWhen(d.at)}</div>}
-                </div>
-                <Button size="sm" variant="ghost" icon="close" title="删除这条记忆" onClick={() => removeDecision(i)} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </InspSection>
     </div>
   );
 }

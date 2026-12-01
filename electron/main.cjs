@@ -58,7 +58,8 @@ protocol.registerSchemesAsPrivileged([
 
 // 单实例：第二个进程只把命令行（例如双击的 .ffproj）转交给第一个，然后立刻退出——
 // 不做任何初始化，也不碰 running.lock，避免误删主实例的运行锁。真正的初始化在文件末尾的 bootstrap()。
-const gotLock = isE2E || app.requestSingleInstanceLock();
+const launchWorkspace = process.env.CINE_WORKSPACE || '';
+const gotLock = isE2E || app.requestSingleInstanceLock({ workspace: launchWorkspace });
 if (!gotLock) app.exit(0);
 
 // ---------------------------------------------------------------------------
@@ -182,6 +183,7 @@ function projectFileFromArgv(argv, workingDirectory) {
   return null;
 }
 let pendingOpenFile = null;
+let pendingWorkspace = null;
 function openProjectFile(file) {
   if (!file) return;
   log.info('[main] 打开工程文件', file);
@@ -541,15 +543,14 @@ function createHandle() {
   };
 }
 
-const MODULES = ['system', 'store', 'media', 'web', 'analysis', 'ai', 'export', 'videogen', 'asr'];
-const OPTIONAL_MODULES = new Set(['videogen', 'asr']);
+const MODULES = ['system', 'store', 'media', 'web', 'analysis', 'export'];
 
 /** 逐个加载 IPC 模块；单个模块失败不影响其它模块，失败的模块记在 ctx.failedModules（关于页可显示） */
 function loadModules(ctx, handle) {
   for (const name of MODULES) {
     const file = path.join(__dirname, 'ipc', `${name}.cjs`);
     if (!fs.existsSync(file)) {
-      if (!OPTIONAL_MODULES.has(name)) { log.error(`[main] 缺少模块 ipc/${name}.cjs`); ctx.failedModules.push(name); }
+      log.error(`[main] 缺少模块 ipc/${name}.cjs`); ctx.failedModules.push(name);
       continue;
     }
     try {
@@ -769,9 +770,17 @@ function createWindow() {
     height: Math.min(960, work.height),
     minWidth: Math.min(1180, work.width),
     minHeight: Math.min(720, work.height),
-    backgroundColor: '#0f1012',
-    title: '镜流 Frameflow',
+    backgroundColor: '#09080f',
+    title: 'Cine',
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'win32' ? {
+      titleBarOverlay: {
+        color: '#00000000',
+        symbolColor: '#b9b6cc',
+        height: 48,
+      },
+    } : {}),
     show: false,
     icon: fs.existsSync(iconFile) ? iconFile : undefined,
     webPreferences: {
@@ -968,6 +977,7 @@ function createWindow() {
     if (lastCrash && !appCrashNotified) { appCrashNotified = true; send('app:crashRecovered', { ...lastCrash, kind: 'app' }); }
     if (recoverInfo) { const info = recoverInfo; recoverInfo = null; send('app:crashRecovered', info); }
     if (pendingOpenFile) { const f = pendingOpenFile; pendingOpenFile = null; send('app:openFile', { path: f }); }
+    if (pendingWorkspace) { send('app:openWorkspace', { folder: pendingWorkspace }); pendingWorkspace = null; }
   });
   wc.on('preload-error', (_e, p, err) => log.error('[main] preload 出错', p, err));
 
@@ -1000,7 +1010,7 @@ function onChildProcessGone(_e, details) {
 }
 
 /** 再次双击图标或 .ffproj：激活已有窗口，并打开那个工程 */
-function onSecondInstance(_e, argv, workingDirectory) {
+function onSecondInstance(_e, argv, workingDirectory, additionalData) {
   const win = mainWindow;
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
@@ -1009,6 +1019,11 @@ function onSecondInstance(_e, argv, workingDirectory) {
   }
   const f = projectFileFromArgv(argv, workingDirectory);
   if (f) openProjectFile(f);
+  else if (typeof additionalData?.workspace === 'string' && additionalData.workspace) {
+    const folder = additionalData.workspace;
+    if (win && !win.isDestroyed() && !win.webContents.isLoading()) send('app:openWorkspace', { folder });
+    else pendingWorkspace = folder;
+  }
 }
 
 function onWillQuit() {
@@ -1085,6 +1100,7 @@ function onReady() {
     writeLog,
     log,
     isPackaged,
+    launchWorkspace,
     failedModules: [],
     get lastCrash() { return lastCrash; },
   };

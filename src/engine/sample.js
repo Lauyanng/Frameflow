@@ -283,7 +283,7 @@ export const SAMPLE_MEDIA = [
   { file: 'shot02-enter.mp4', shotIndex: 2, duration: 4, credit: 'Mixkit · Customers in a minimalist style restaurant', url: 'https://mixkit.co/free-stock-video/customers-in-a-minimalist-style-restaurant-4385/' },
   { file: 'shot03-grind.mp4', shotIndex: 3, duration: 4, credit: 'Mixkit · Coffee powder being poured on the coffee maker filter', url: 'https://mixkit.co/free-stock-video/coffee-powder-being-poured-on-the-coffee-maker-filter-4984/' },
   { file: 'shot04-latte-art.mp4', shotIndex: 4, duration: 5, credit: 'Mixkit · Latte art', url: 'https://mixkit.co/free-stock-video/latte-art-810/' },
-  { file: 'shot05-first-sip.mp4', shotIndex: 5, duration: 4, credit: 'Mixkit · Woman sips from a coffee cup', url: 'https://mixkit.co/free-stock-video/woman-sips-from-a-coffee-cup-46568/' },
+  { file: 'shot05-first-sip.mp4', shotIndex: 5, duration: 4, credit: 'Mixkit · Face of a happy girl drinking a cup of coffee', url: 'https://mixkit.co/free-stock-video/face-of-a-happy-girl-drinking-a-cup-of-coffee-41223/' },
   { file: 'shot06-window.mp4', shotIndex: 6, duration: 5, credit: 'Mixkit · Writing on a notebook at a coffee shop', url: 'https://mixkit.co/free-stock-video/writing-on-a-notebook-at-a-coffee-shop-1741/' },
   { file: 'shot07-ending.mp4', shotIndex: 7, duration: 4.5, credit: 'Mixkit · Serving a sparkling cappuccino in a cup', url: 'https://mixkit.co/free-stock-video/serving-a-sparkling-cappuccino-in-a-cup-41859/' },
   { file: 'broll-milk-froth.mp4', shotIndex: null, duration: 5, credit: 'Mixkit · Frothing milk seen in detail', url: 'https://mixkit.co/free-stock-video/frothing-milk-seen-in-detail-3576/' },
@@ -323,7 +323,8 @@ export function sampleMediaAssets(resources, { missing = [] } = {}) {
   const dir = sampleMediaDir(resources);
   if (!dir) return [];
   const skip = new Set(missing);
-  return SAMPLE_MEDIA.filter((m) => !skip.has(m.file)).map((m) => ({
+  const available = Array.isArray(resources?.sampleMediaFiles) ? new Set(resources.sampleMediaFiles) : null;
+  return SAMPLE_MEDIA.filter((m) => !skip.has(m.file) && (!available || available.has(m.file))).map((m) => ({
     shotIndex: m.shotIndex,
     asset: createAsset({
       kind: 'video',

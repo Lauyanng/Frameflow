@@ -1,5 +1,5 @@
 // 精修模式入口：剪映式四区 —— 左「素材」、中「播放器」、右「属性」、下「时间线」。
-// 三条分隔条可拖动，尺寸写入 store.layout（持久化到 settings.ui）。AI 助手收进右侧抽屉，按需打开。
+// 三条分隔条可拖动，尺寸写入 store.layout（持久化到 settings.ui）。
 import React, { Component, useCallback, useEffect, useRef, useState } from 'react';
 import '../../../styles/refine-side.css';
 import { useStore, DEFAULT_LAYOUT } from '../../store.js';
@@ -8,11 +8,10 @@ import MediaPanel from './MediaPanel.jsx';
 import Preview from './Preview.jsx';
 import Inspector from './Inspector.jsx';
 import Timeline from './Timeline.jsx';
-import AIEditPanel from './AIEditPanel.jsx';
 import useShortcuts from './useShortcuts.js';
 import { startDrag } from './timelineUtils.js';
 
-const { Button, Icon } = UI;
+const { Button } = UI;
 const Empty = UI.EmptyState || UI.Empty;
 const SPLIT = 6;
 const LIMITS = { left: [240, 560], right: [260, 520], timeline: [170, 720] };
@@ -20,14 +19,14 @@ const MIN_CENTER = 360;
 const MIN_TOP = 240;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/** 用户未拖动过（与默认值相同）时按比例：左 26% / 右 26% / 时间线 38% */
+/** 用户未拖动过（与默认值相同）时按比例：左 20% / 右 22% / 时间线 40% */
 function resolveSizes(layout, box) {
   const L = layout || DEFAULT_LAYOUT || {};
   const D = DEFAULT_LAYOUT || {};
   const pct = (v, dv, p, total) => (v == null || v === dv) && total > 0 ? Math.round(total * p) : v;
-  let left = pct(L.refineLeft, D.refineLeft, 0.26, box.w) || 300;
-  let right = pct(L.refineRight, D.refineRight, 0.26, box.w) || 320;
-  let timeline = pct(L.timelineH, D.timelineH, 0.38, box.h) || 280;
+  let left = pct(L.refineLeft, D.refineLeft, 0.20, box.w) || 300;
+  let right = pct(L.refineRight, D.refineRight, 0.22, box.w) || 320;
+  let timeline = pct(L.timelineH, D.timelineH, 0.40, box.h) || 280;
   left = clamp(left, ...LIMITS.left); right = clamp(right, ...LIMITS.right); timeline = clamp(timeline, ...LIMITS.timeline);
   if (box.w > 0) {
     const room = box.w - MIN_CENTER - SPLIT * 2;
@@ -61,7 +60,6 @@ export default function RefineMode() {
   const project = useStore((s) => s.project);
   const active = useStore((s) => s.mode === 'refine');
   const layout = useStore((s) => s.layout);
-  const drawer = useStore((s) => s.drawer);
   const hasProject = !!project;
   useShortcuts(active && hasProject);
 
@@ -118,16 +116,6 @@ export default function RefineMode() {
     if (st.setLayout) st.setLayout(patch); else useStore.setState({ layout: { ...(st.layout || {}), ...patch } });
   }, []);
 
-  const toggleAI = () => {
-    const st = useStore.getState();
-    if (st.setDrawer) st.setDrawer('ai'); else useStore.setState({ drawer: st.drawer === 'ai' ? null : 'ai' });
-  };
-  const closeDrawer = () => {
-    const st = useStore.getState();
-    if (st.drawer !== 'ai') return;
-    if (st.setDrawer) st.setDrawer('ai'); else useStore.setState({ drawer: null });
-  };
-
   if (!project) {
     return (
       <div className="refine-empty">
@@ -136,8 +124,6 @@ export default function RefineMode() {
     );
   }
 
-  const Drawer = UI.Drawer;
-  const aiOpen = drawer === 'ai';
 
   return (
     <div
@@ -160,15 +146,6 @@ export default function RefineMode() {
       />
       <section className="rf-preview rf-cell" aria-label="播放器" style={{ gridArea: '1 / 3 / 2 / 4' }}>
         <PaneBoundary name="播放器"><Preview /></PaneBoundary>
-        <button
-          type="button"
-          className={'rf-ai-fab' + (aiOpen ? ' on' : '')}
-          onClick={toggleAI}
-          title="AI 助手：用一句话修改视频"
-          aria-pressed={aiOpen}
-        >
-          <Icon name="sparkles" size={16} /><span>AI 助手</span>
-        </button>
       </section>
       <div
         className={'rf-gsplit v' + (dragging === 'right' ? ' active' : '')}
@@ -191,16 +168,6 @@ export default function RefineMode() {
         <PaneBoundary name="时间线"><Timeline /></PaneBoundary>
       </section>
 
-      {Drawer ? (
-        <Drawer open={aiOpen} side="right" width={380} title="AI 助手" icon="sparkles" onClose={closeDrawer} className="rf-ai-drawer">
-          <PaneBoundary name="AI 助手"><AIEditPanel /></PaneBoundary>
-        </Drawer>
-      ) : aiOpen && (
-        <div className="rf-ai-drawer-fallback">
-          <div className="rf-ai-drawer-head"><Icon name="sparkles" size={14} /><b>AI 助手</b><span className="grow" /><Button size="sm" variant="ghost" icon="close" onClick={closeDrawer} /></div>
-          <PaneBoundary name="AI 助手"><AIEditPanel /></PaneBoundary>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
-// 底部状态栏（24px）：AI 后端状态 · 后台任务（点击弹出 JobsTray） · Live Watch 实时协作 · 工程时长/画幅/帧率。
-import React, { useMemo, useRef } from 'react';
+// 底部状态栏（24px）：后台任务（点击弹出 JobsTray） · Live Watch 实时协作 · 工程时长/画幅/帧率。
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import useStore from '../store.js';
+import api from '../api.js';
 import { useLocale, useT } from '../i18n.js';
 import { Icon, fmtTime } from './ui.jsx';
 import JobsTray, { isRunning } from './JobsTray.jsx';
@@ -36,120 +37,6 @@ async function copyTextToClipboard(text) {
     }
   } catch {}
   return false;
-}
-
-const PRESET_ID_LABELS = {
-  openai: { zh: 'OpenAI', en: 'OpenAI' },
-  deepseek: { zh: 'DeepSeek', en: 'DeepSeek' },
-  anthropic: { zh: 'Anthropic Claude', en: 'Anthropic Claude' },
-  gemini: { zh: 'Google Gemini', en: 'Google Gemini' },
-  openrouter: { zh: 'OpenRouter', en: 'OpenRouter' },
-  ark: { zh: '火山方舟', en: 'Volcengine Ark' },
-  ollama: { zh: 'Ollama 本地', en: 'Ollama (Local)' },
-  lmstudio: { zh: 'LM Studio', en: 'LM Studio' },
-};
-
-const EN_PRESET_LABELS = {
-  '火山方舟': 'Volcengine Ark',
-  'Ollama 本地': 'Ollama (Local)',
-  'LM Studio 本地': 'LM Studio',
-  '离线规则': 'Local Rules',
-  '本地规则': 'Local Rules',
-  'API 已连接': 'API Connected',
-  'AI 服务': 'AI Service',
-  'OpenAI 兼容接口': 'OpenAI-Compatible API',
-  'OpenAI 兼容 API': 'OpenAI-Compatible API',
-};
-
-function presetIdDisplayName(presetId, isEn) {
-  const key = String(presetId || '').trim().toLowerCase();
-  if (!key) return '';
-  const hit = PRESET_ID_LABELS[key];
-  return hit ? (isEn ? hit.en : hit.zh) : '';
-}
-
-function localizePresetLabel(label, isEn) {
-  if (!label || !isEn) return label;
-  return EN_PRESET_LABELS[label] || label;
-}
-
-function backendDisplayName(ai, isEn) {
-  const L = (zh, en) => (isEn ? en : zh);
-  if (!ai) return L('离线规则', 'Local Rules');
-  const raw = String(ai.provider || '').trim().toLowerCase();
-  const presetLabel = ai.presetLabel || ai.presetName || ai.label || '';
-  const presetId = ai.preset || (ai.api && ai.api.preset) || '';
-  if (raw === 'claude' || raw === 'claude-code' || raw === 'claude_code') return 'Claude Code';
-  if (raw === 'codex' || raw === 'codex-cli' || raw === 'codex_cli') return 'Codex CLI';
-  if (raw === 'gemini' || raw === 'gemini-cli' || raw === 'gemini_cli') return 'Gemini CLI';
-  if (raw === 'anthropic') return 'Anthropic Claude';
-  if (raw === 'ollama') return L('Ollama 本地', 'Ollama (Local)');
-  if (raw === 'lmstudio') return 'LM Studio';
-  if (raw === 'local' || raw === 'offline' || raw === 'rules' || raw === 'none' || !raw) return L('离线规则', 'Local Rules');
-  if (presetLabel) return localizePresetLabel(presetLabel, isEn);
-  if (raw === 'openai' || raw === 'api' || raw === 'openai-compatible') {
-    const mapped = presetIdDisplayName(presetId, isEn);
-    if (mapped) return mapped;
-    return presetId ? `${presetId} API` : L('API 已连接', 'API Connected');
-  }
-  return localizePresetLabel(ai.providerLabel || ai.provider || L('AI 服务', 'AI Service'), isEn);
-}
-
-function describeAIForStatusBar(ai, t, isEn) {
-  const L = (zh, en) => (isEn ? en : zh);
-  if (!ai) {
-    return {
-      kind: '',
-      label: t('status.aiChecking'),
-      title: L('正在检测可用的 AI 后端', 'Detecting available AI backends'),
-    };
-  }
-  const detail = ai.detail ? `\n${ai.detail}` : '';
-  const raw = String(ai.provider || '').trim().toLowerCase();
-  const isOffline = !raw || raw === 'local' || raw === 'offline' || raw === 'rules' || raw === 'none';
-  if (ai.ready && !isOffline) {
-    const name = backendDisplayName(ai, isEn);
-    return {
-      kind: 'ai',
-      label: name,
-      title: isEn
-        ? `AI Backend: ${name}${ai.model ? ` (${ai.model})` : ''}${detail}\nClick to open AI settings`
-        : `AI 后端：${name}${ai.model ? `（${ai.model}）` : ''}${detail}\n点击打开 AI 设置`,
-    };
-  }
-  if (!isOffline) {
-    const name = backendDisplayName(ai, isEn);
-    const shortName = name === 'API 已连接' || name === 'API Connected' ? 'API' : name;
-    return {
-      kind: 'warn',
-      label: isEn ? `${shortName} Not Ready` : `${shortName} 未就绪`,
-      title: isEn
-        ? `${shortName} is currently unavailable; using local rules${detail}\nClick to open AI settings`
-        : `${shortName} 暂不可用，当前使用离线规则${detail}\n点击打开 AI 设置`,
-    };
-  }
-  return {
-    kind: 'warn',
-    label: L('离线规则', t('status.aiLocal')),
-    title: isEn
-      ? `No external AI connected; using local rules (command parsing, template storyboards, statistical breakdown)${detail}\nClick to open AI settings (API presets, Claude Code, Codex CLI, Gemini CLI)`
-      : `未连接外部 AI，当前使用离线规则（本地指令解析、模板分镜、统计拆片）${detail}\n点击打开 AI 设置（支持 API 预设、Claude Code、Codex CLI、Gemini CLI）`,
-  };
-}
-
-function AIStatus() {
-  const ai = useStore((s) => s.aiStatus);
-  const openDialog = useStore((s) => s.openDialog);
-  const t = useT();
-  const locale = useLocale();
-  const isEn = locale === 'en-US';
-  const d = describeAIForStatusBar(ai, t, isEn);
-  return (
-    <button type="button" className={'sb-item sb-ai ' + d.kind} title={d.title} onClick={() => openDialog('settings', 'ai')}>
-      <span className="sb-dot" />
-      <span>{d.label}</span>
-    </button>
-  );
 }
 
 function JobsButton() {
@@ -251,7 +138,8 @@ function LiveWatchStatus() {
           padding: '0 7px',
           borderRadius: 999,
           background: 'var(--ok-soft)',
-          border: '1px solid var(--ok-line)',
+          border: 0,
+          boxShadow: 'inset 0 1px 0 rgba(76, 195, 138, 0.25)',
           color: 'var(--ok)',
           fontWeight: 600,
           gap: 5,
@@ -267,6 +155,33 @@ function LiveWatchStatus() {
         <span>Live Watch</span>
       </button>
     </>
+  );
+}
+
+function AgentActivity({ filePath }) {
+  const t = useT();
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!filePath || !api.available) return;
+    let disposed = false;
+    let timer;
+    const poll = async () => {
+      const status = await api.call('project:agentStatus').catch(() => null);
+      if (disposed) return;
+      setMessage(status?.filePath === filePath ? status.message : '');
+      timer = setTimeout(poll, 750);
+    };
+    poll();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [filePath]);
+
+  const label = message || t('status.agentWaiting');
+  return (
+    <div className={'sb-agent' + (message ? ' active' : '')} title={label}>
+      <span className="sb-dot" aria-hidden="true" />
+      <span className="ellipsis">{label}</span>
+    </div>
   );
 }
 
@@ -295,15 +210,15 @@ function ProjectFacts() {
 
 export default function StatusBar() {
   const version = useStore((s) => (s.appInfo && s.appInfo.version) || '');
+  const filePath = useStore((s) => s.liveWatch.filePath);
   return (
     <footer className="statusbar" role="status">
-      <AIStatus />
-      <span className="sb-sep" />
-      <JobsButton />
-      <LiveWatchStatus />
-      <span className="grow" />
-      <ProjectFacts />
-      {version && <span className="sb-item static sb-ver">v{version}</span>}
+      <div className="sb-side"><JobsButton /><LiveWatchStatus /></div>
+      <AgentActivity key={filePath || ''} filePath={filePath} />
+      <div className="sb-side sb-side-end">
+        <ProjectFacts />
+        {version && <span className="sb-item static sb-ver">v{version}</span>}
+      </div>
     </footer>
   );
 }

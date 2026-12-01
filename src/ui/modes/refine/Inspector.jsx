@@ -36,7 +36,7 @@ function InspMarker({ marker }) {
       <div className="insp-head">
         <div className="insp-head-icon"><Icon name="marker" size={18} style={{ color }} /></div>
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="insp-head-title ellipsis">标记 · {marker.label || '未命名'}</div>
+          <div className="insp-head-title ellipsis">{marker.label || '标记'}</div>
           <div className="xs muted mono">{fmtTime(marker.t)}</div>
         </div>
         <Button size="sm" variant="ghost" icon="trash" title="删除标记" onClick={remove} />

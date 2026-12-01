@@ -393,7 +393,7 @@ function VideoTrack({ project, layout, pps, selectedIds, height, tools, onMenu, 
 
   return (
     <div className={cls} data-lane="video" style={{ height }}>
-      {!view.length && <div className="tl-lane-ph">主视频轨：把左侧素材拖到这里开始剪辑，或在「创作」模式一键成片</div>}
+      {!view.length && <div className="tl-lane-ph">拖入视频或图片</div>}
 
       {clips.map((it) => (
         it.index > 0 && it.overlap > 0

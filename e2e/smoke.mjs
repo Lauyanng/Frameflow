@@ -3,6 +3,7 @@
 // 默认 FF_E2E_SHOW=1：窗口以 showInactive 显示（不抢焦点），配合 paintWhenInitiallyHidden + invalidate 保证每张截图都有新帧。
 import { _electron as electron } from 'playwright';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,9 @@ for (const f of fs.readdirSync(SHOTS)) if (/\.png$/i.test(f)) { try { fs.unlinkS
 
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-e2e-ud-'));
 const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-e2e-data-'));
+const agentWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-e2e-agent-'));
+const chosenWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-e2e-selected-'));
+const agentDataRoot = path.join(fs.realpathSync(agentWorkspace), 'Cine');
 fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ dataRoot, ui: { onboarded: true } }));
 
 const errors = [];   // 硬错误：会让退出码为 1
@@ -30,7 +34,7 @@ const app = await electron.launch({
   executablePath: require('electron'),
   args: [ROOT],
   cwd: ROOT,
-  env: { ...process.env, FF_E2E: '1', FF_E2E_SHOW: SHOW, FF_USER_DATA: userData },
+  env: { ...process.env, FF_E2E: '1', FF_E2E_SHOW: SHOW, FF_USER_DATA: userData, CINE_WORKSPACE: agentWorkspace },
   timeout: 60000,
 });
 const IGNORE_MAIN = /DevTools|Autofill|GPU process|gpu_init|cache_util|disk_cache/i;
@@ -137,58 +141,88 @@ try {
   await win.waitForTimeout(2500);
   await check('01 启动页', async () => !!(await shot('01-start')));
 
-  await check('02 打开示例项目（创作）', async () => {
-    const ok = await clickAny([byText('咖啡店', false), win.locator('[data-sample]'), win.locator('.sp-sample, .start-sample')], 15000);
-    if (!ok) throw new Error('找不到示例项目入口');
-    await win.waitForTimeout(600);
-    // 提示框出现期间：不能遮住右下「下一步：进入剪辑」主按钮；创作页只保留一个「进入剪辑」入口
-    const layout = await win.evaluate(() => {
-      const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
-      const btn = document.querySelector('[data-testid="go-edit"]');
-      const toasts = [...document.querySelectorAll('.toast')].map(rect);
-      const entries = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && /进入剪辑/.test(b.textContent || '')).length;
-      const b = btn ? rect(btn) : null;
-      const hit = b ? toasts.some((t) => t.x < b.x + b.w && b.x < t.x + t.w && t.y < b.y + b.h && b.y < t.y + t.h) : null;
-      const top = b ? document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2) : null;
-      return { btn: b, toasts, entries, hit, topIsBtn: !!(top && btn && btn.contains(top)) };
-    });
-    log('进入剪辑入口', JSON.stringify(layout));
-    await shot('02-create');
-    await win.waitForTimeout(2400);
-    if (!layout.btn) throw new Error('没有「下一步：进入剪辑」按钮');
-    if (layout.hit || !layout.topIsBtn) throw new Error('提示框遮住了「进入剪辑」按钮');
-    if (layout.entries !== 1) throw new Error(`「进入剪辑」入口数 ${layout.entries}（应为 1）`);
+  await check('01b Agent 工作区默认值与手动切换', async () => {
+    const folder = (value) => win.getByTitle(value, { exact: true });
+    await folder(agentDataRoot).waitFor();
+    await win.getByRole('button', { name: '使用已保存的工作区', exact: true }).click();
+    await folder(dataRoot).waitFor();
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+    }, chosenWorkspace);
+    await win.getByRole('button', { name: '选择工作区', exact: true }).click();
+    await folder(chosenWorkspace).waitFor();
     return true;
   });
 
-  await check('02b 示例项目实拍缩略图', async () => {
-    const info = await win.evaluate(() => {
-      const imgs = [...document.querySelectorAll('img, video')].filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 40 && r.height > 24 && /^ffmedia:|^file:|\.(jpe?g|png|webp|mp4)/i.test(el.currentSrc || el.src || '');
-      });
-      const loaded = imgs.filter((el) => (el.tagName === 'IMG' ? el.complete && el.naturalWidth > 0 : el.readyState >= 2));
-      return { total: imgs.length, loaded: loaded.length };
-    });
-    log('缩略图', JSON.stringify(info));
-    await shot('02b-create-thumbs');
-    return info.loaded > 0;
+  await check('02 示例直接进入时间线', async () => {
+    await win.locator('[data-sample="hero"]').click();
+    await win.locator('[data-lane="video"] [data-clip-id]').first().waitFor();
+    if (!fs.readdirSync(path.join(chosenWorkspace, 'projects')).length) throw new Error('项目未保存到选择的工作区');
+    if (await win.locator('.mode-switch, .rf-ai-fab').count()) return false;
+    return !!(await shot('02-edit'));
+  });
+
+  await check('02b CLI 修改字幕并自动同步到桌面', async () => {
+    const live = win.getByRole('button', { name: 'Live Watch' });
+    await live.waitFor();
+    const title = await live.getAttribute('title');
+    const watched = title?.split('\n').map((line) => line.match(/([A-Za-z]:[\\/].*\.(?:ffproj|json))\s*$/)?.[1]).find(Boolean)
+      || title?.split('\n').map((line) => line.match(/(\/[^\s].*\.(?:ffproj|json))\s*$/)?.[1]).find(Boolean);
+    if (!watched) throw new Error('无法读取 Live Watch 工程路径');
+    const cli = path.join(ROOT, 'bin', 'frameflow.mjs');
+    const run = (args, input) => JSON.parse(execFileSync(process.execPath, [cli, ...args, '--json'], { encoding: 'utf8', input }));
+    const before = run(['inspect', watched]);
+    const agentRangeBar = win.locator('.tl-agent-range-bar');
+    await win.locator('[data-lane="video"] [data-clip-id]').first().click({ button: 'right' });
+    await win.getByText('交给 Agent 修改', { exact: true }).click();
+    await agentRangeBar.waitFor();
+    const markedClip = run(['inspect', watched]).agentRange;
+    if (!markedClip || markedClip.clipIds[0] !== before.clips[0].id || markedClip.start !== 0) throw new Error('Agent 无法定位右键标记的镜头');
+    await agentRangeBar.getByRole('button', { name: '清除区间' }).click();
+    await agentRangeBar.waitFor({ state: 'hidden' });
+    if (run(['inspect', watched]).agentRange) throw new Error('清除后 Agent 仍读到旧区间');
+    const ruler = win.locator('.tl-ruler');
+    const box = await ruler.boundingBox();
+    const rulerWidth = await ruler.locator('.tl-ruler-content').evaluate((el) => el.getBoundingClientRect().width);
+    await win.keyboard.down('Shift');
+    await win.mouse.move(box.x + 24, box.y + 10);
+    await win.mouse.down();
+    await win.mouse.move(box.x + 180, box.y + 10, { steps: 10 });
+    await win.mouse.up();
+    await win.keyboard.up('Shift');
+    await win.getByRole('button', { name: '交给 Agent 修改', exact: true }).click();
+    await agentRangeBar.waitFor();
+    const markedSpan = run(['inspect', watched]).agentRange;
+    if (!markedSpan || markedSpan.start <= 0 || markedSpan.end <= markedSpan.start || !markedSpan.clipIds.length) {
+      throw new Error(`Agent 无法读取框选的时间区间：${JSON.stringify(markedSpan)}`);
+    }
+    if (rulerWidth !== await ruler.locator('.tl-ruler-content').evaluate((el) => el.getBoundingClientRect().width)) throw new Error('标记区间后不应改变时间线比例');
+    if (step === 'full') await shot('02d-agent-range');
+    await agentRangeBar.getByRole('button', { name: '清除区间' }).click();
+    await agentRangeBar.waitFor({ state: 'hidden' });
+    const activity = win.locator('.sb-agent');
+    await activity.getByText('Agent 在等待指示', { exact: true }).waitFor();
+    if (!run(['agent-status', watched, '--message', '正在修改开场字幕']).ok) throw new Error('Agent 状态写入失败');
+    await activity.getByText('正在修改开场字幕', { exact: true }).waitFor();
+    if (step === 'full') await shot('02c-agent-status');
+    if (run(['inspect', watched]).texts[0]?.text !== before.texts[0]?.text) throw new Error('发布状态改动了工程');
+    const caption = before.texts[0];
+    if (!caption) throw new Error('示例工程缺少字幕');
+    const label = 'Codex Live Watch 冒烟测试';
+    const ops = JSON.stringify([{ type: 'updateText', textId: caption.id, text: { text: label } }]);
+    const args = ['apply', watched, '--stdin', '--agent', 'Codex', '--label', label];
+    if (!run([...args, '--dry-run'], ops).ok || !run(args, ops).ok) return false;
+    const track = win.locator('[data-lane="text"]');
+    await track.getByText(label, { exact: true }).waitFor({ timeout: 10000 });
+    await win.keyboard.press('Control+z');
+    await track.getByText(caption.text, { exact: true }).first().waitFor({ timeout: 10000 });
+    if (!run(['agent-status', watched, '--clear']).ok) throw new Error('Agent 状态清除失败');
+    await activity.getByText('Agent 在等待指示', { exact: true }).waitFor();
+    return true;
   });
 
   if (step === 'full') {
     await check('03 精修四区', async () => {
-      // 真机点击「下一步：进入剪辑」（不走顶部模式切换）
-      const go = await firstVisible([win.locator('[data-testid="go-edit"]')], 8000);
-      if (!go) throw new Error('找不到「下一步：进入剪辑」按钮');
-      await go.click();
-      let entered = false;
-      for (let i = 0; i < 40 && !entered; i++) {
-        await win.waitForTimeout(500);
-        entered = (await win.locator('[data-lane="video"] [data-clip-id]').count()) > 0;
-        if (!entered) { const ok = await firstVisible([win.getByRole('button', { name: /覆盖|继续|确定|重新生成/ })], 300); if (ok) await ok.click().catch(() => {}); }
-      }
-      if (!entered) throw new Error('点击「进入剪辑」后没有进入精修时间线');
-      log('点击「进入剪辑」→ 已进入精修');
       await win.waitForTimeout(1500);
       await shot('03-refine');
       const zones = await win.evaluate(() => {
@@ -297,60 +331,6 @@ try {
     });
 
     /** 预览画布签名：能读像素就读像素，否则对画布截图 */
-    async function canvasSig() {
-      const px = await win.evaluate(() => {
-        const c = document.querySelector('.pv-canvas');
-        if (!c) return null;
-        try {
-          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-          const step = 4 * 7; const out = [];
-          for (let i = 0; i < d.length; i += step) out.push(d[i], d[i + 1], d[i + 2]);
-          return { w: c.width, h: c.height, px: out };
-        } catch { return { tainted: true }; }
-      });
-      return px;
-    }
-    function sigDiff(a, b) {
-      if (!a || !b || a.tainted || b.tainted || a.px.length !== b.px.length) return -1;
-      let n = 0;
-      for (let i = 0; i < a.px.length; i += 3) if (Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]) > 60) n++;
-      return n / (a.px.length / 3);
-    }
-
-    await check('05d 添加贴纸并在画面上渲染', async () => {
-      await closeOverlays();
-      // 播放头放到 2 秒（避开片头淡入的黑场）：点时间尺上的 00:02 刻度
-      {
-        const rb = await win.locator('.tl-ruler').first().boundingBox().catch(() => null);
-        const tick = win.locator('.tl-ruler').first().getByText('00:02', { exact: true }).first();
-        const tb = (await tick.count()) ? await tick.boundingBox().catch(() => null) : null;
-        if (rb && tb) await win.mouse.click(tb.x, rb.y + rb.height / 2);
-        else { await win.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur()); await win.keyboard.press('Home'); await win.keyboard.press('Shift+ArrowRight'); await win.keyboard.press('Shift+ArrowRight'); }
-      }
-      await win.waitForTimeout(1200);
-      const before = await canvasSig();
-      const ovBefore = await win.locator('[data-ov-id]').count();
-      const g = await firstVisible([win.locator('[data-group="text"]'), win.locator('.mpx-rail-btn').filter({ hasText: '文字' })], 4000);
-      if (g) { await g.click(); await win.waitForTimeout(250); }
-      const sub = await firstVisible([win.locator('[data-sub="sticker"]'), win.getByRole('tab', { name: '贴纸', exact: true })], 3000);
-      if (!sub) throw new Error('找不到「贴纸」分类');
-      await sub.click();
-      await win.waitForTimeout(300);
-      const stk = await firstVisible([win.locator('.mpx-sticker').filter({ hasText: '★' }), win.locator('.mpx-sticker')], 3000);
-      if (!stk) throw new Error('贴纸面板为空');
-      await stk.click();
-      await win.waitForTimeout(1500);
-      const after = await canvasSig();
-      const ovAfter = await win.locator('[data-ov-id]').count();
-      const diff = sigDiff(before, after);
-      await shot('05d-sticker');
-      const pc = win.locator('.pv-canvas').first();
-      if (await pc.count()) await pc.screenshot({ path: path.join(SHOTS, '05d-sticker-preview.png') }).catch(() => {});
-      log('贴纸', `画中画块 ${ovBefore} → ${ovAfter}，画面变化像素比 ${diff < 0 ? '无法读取' : (diff * 100).toFixed(2) + '%'}`);
-      if (diff >= 0 && diff < 0.0005) throw new Error('添加贴纸后预览画面没有变化');
-      return ovAfter > ovBefore && (diff < 0 || diff >= 0.0005);
-    });
-
     await check('05e 点选文字轨文字并在属性面板编辑', async () => {
       await closeOverlays();
       const t = await firstVisible([win.locator('[data-lane="text"] .tl-text')], 4000);
@@ -370,93 +350,6 @@ try {
       return label > 0;
     });
 
-    await check('06 AI 助手抽屉', async () => {
-      const ok = await clickAny([byLabel('AI 助手'), byText('AI 助手'), byText('AI 精修')], 4000);
-      if (!ok) throw new Error('找不到 AI 助手入口');
-      await win.waitForTimeout(500);
-      const box = await firstVisible([win.locator('textarea.aie-input:visible'), win.locator('textarea:not(.insp-text):visible')], 3000);
-      if (box) {
-        await box.fill('整体暖一点，转场都改成叠化');
-        await box.press('Enter');
-        await win.waitForTimeout(1500);
-      }
-      await shot('06-refine-ai');
-      await closeOverlays();
-      return true;
-    });
-
-    await check('06b 视频生成（mock）', async () => {
-      // 设置 → AI 视频生成
-      const opened = await clickAny([byLabel('设置'), byRole('button', '设置')], 3000);
-      if (opened) {
-        await win.waitForTimeout(800);
-        await clickAny([byText('AI 视频生成')], 2000);
-        await win.waitForTimeout(500);
-        await shot('06b-settings-videogen');
-        await closeOverlays();
-      }
-      // 直接走 IPC 生成一段（mock provider），验证主进程链路
-      const r = await win.evaluate(async () => {
-        const ff = window.ff;
-        if (!ff || !ff.videogen) return { skip: 'preload 未暴露 videogen' };
-        let providers = [];
-        try { providers = await ff.videogen.providers(); } catch (e) { return { skip: '没有 videogen 模块：' + e.message }; }
-        if (!providers.some((p) => p.id === 'mock')) return { skip: '没有 mock provider' };
-        const list = await ff.invoke('project:list');
-        const projectId = list && list[0] && list[0].id;
-        let targetJobId = null;
-        const buffered = [];
-        let replay = () => {};
-        const done = new Promise((resolve) => {
-          const offs = [];
-          let settled = false;
-          let timer = null;
-          const fin = (v) => {
-            if (settled) return;
-            settled = true;
-            if (timer) clearTimeout(timer);
-            offs.forEach((f) => f());
-            resolve(v);
-          };
-          const onDone = (d) => {
-            if (!d) return;
-            if (!targetJobId) { buffered.push({ ev: 'done', d }); return; }
-            if (d.jobId !== targetJobId) return;
-            fin({ ok: true, kind: d.kind, asset: d.result && d.result.asset ? { name: d.result.asset.name, path: d.result.asset.path, source: d.result.asset.source } : null });
-          };
-          const onErr = (d) => {
-            if (!d) return;
-            if (!targetJobId) { buffered.push({ ev: 'error', d }); return; }
-            if (d.jobId !== targetJobId) return;
-            fin({ ok: false, error: d.error });
-          };
-          offs.push(ff.on('job:done', onDone));
-          offs.push(ff.on('job:error', onErr));
-          timer = setTimeout(() => fin({ ok: false, error: 'timeout' }), 60000);
-          replay = () => {
-            for (const item of buffered) {
-              if (item.ev === 'done') onDone(item.d);
-              else onErr(item.d);
-            }
-          };
-        });
-        const { jobId } = await ff.videogen.generate({ projectId, provider: 'mock', prompt: '清晨咖啡店，咖啡师拉花特写，真人实拍', duration: 4, ratio: '16:9', res: '720p' });
-        targetJobId = jobId;
-        replay();
-        return { jobId, ...(await done) };
-      });
-      log('videogen mock', JSON.stringify(r));
-      if (r.skip) { warnings.push('视频生成跳过：' + r.skip); return true; }
-      return !!r.ok;
-    });
-
-    await check('07 拆片库', async () => {
-      await closeOverlays();
-      if (!(await clickAny([byText('拆片库'), byRole('tab', '拆片库')], 15000))) throw new Error('找不到「拆片库」模式');
-      await win.waitForTimeout(1500);
-      return !!(await shot('07-library'));
-    });
-
     await check('08 设置', async () => {
       if (!(await clickAny([byLabel('设置'), byRole('button', '设置')], 3000))) return false;
       await win.waitForTimeout(1000);
@@ -466,7 +359,6 @@ try {
     });
 
     await check('09 导出对话框', async () => {
-      await clickAny([byText('精修'), byRole('tab', '精修')], 5000);
       await win.waitForTimeout(800);
       if (!(await clickAny([win.locator('[data-tour="export"]'), byRole('button', '导出', true)], 4000))) throw new Error('找不到导出按钮');
       await win.waitForTimeout(900);
@@ -474,6 +366,94 @@ try {
       await closeOverlays();
       return true;
     });
+
+    await check('10 首页导入本地视频并替换时间线素材', async () => {
+      await closeOverlays();
+      await win.getByRole('button', { name: '返回首页' }).click();
+      for (const label of ['新建项目', '导入项目文件']) {
+        if (await win.getByRole('button', { name: label, exact: true }).count()) throw new Error(`首页仍有「${label}」按钮`);
+      }
+      const fixture = path.join(ROOT, 'e2e', 'render-harness', 'assets', 'clock.mp4');
+      await app.evaluate(({ dialog }, file) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      }, fixture);
+      const start = win.getByRole('button', { name: '导入素材开始剪辑' });
+      await start.click();
+      const setup = win.getByRole('dialog', { name: '新建项目' });
+      await setup.getByRole('button', { name: '取消', exact: true }).click();
+      await setup.waitFor({ state: 'hidden' });
+      await start.waitFor();
+      await start.click();
+      await setup.getByRole('radio', { name: /经典 4:3/ }).click();
+      const rates = setup.getByRole('radiogroup', { name: '帧率' });
+      if (await rates.getByRole('radio').count() !== 5) throw new Error('帧率应有五档');
+      await rates.getByRole('radio', { name: '50 fps', exact: true }).click();
+      if (await rates.getByRole('radio', { name: '50 fps', checked: true }).count() !== 1) throw new Error('没有选中 50 fps');
+      if (await setup.locator('.np-check').count() || await setup.getByText('画面从哪里来？', { exact: true }).count()) throw new Error('新建项目仍有旧版的勾或素材来源说明');
+      await shot('10-new-project');
+      await setup.getByRole('button', { name: '创建项目', exact: true }).click();
+      await win.getByTitle('画幅 · 分辨率 · 帧率').filter({ hasText: /4:3.*50fps/ }).waitFor();
+      const clip = win.locator('[data-lane="video"] [data-clip-id]').first();
+      await clip.waitFor({ timeout: 15000 });
+      await clip.click();
+      const image = path.join(ROOT, 'e2e', 'render-harness', 'assets', 'test.png');
+      await app.evaluate(({ dialog }, file) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      }, image);
+      await win.getByRole('button', { name: '替换为本地素材' }).click();
+      await win.getByRole('button', { name: /撤销：替换素材/ }).first().waitFor({ timeout: 15000 });
+      return true;
+    });
+
+
+    await check('11 参考拆片、Agent 写入分镜、确认组装与撤销', async () => {
+      const fixture = path.join(ROOT, 'e2e', 'render-harness', 'assets', 'clock.mp4');
+      await app.evaluate(({ dialog }, file) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      }, fixture);
+      const open = win.getByRole('button', { name: '脚本与分镜', exact: true });
+      await open.click();
+      const panel = win.getByRole('dialog', { name: '脚本与分镜' });
+      await panel.getByRole('button', { name: '拆片参考视频（可选）', exact: true }).click();
+      await panel.locator('.ep-reference-note').waitFor({ timeout: 20000 });
+      await panel.getByRole('button', { name: '保存方案', exact: true }).click();
+      await panel.waitFor({ state: 'hidden' });
+      await win.getByRole('button', { name: '已保存', exact: true }).waitFor({ timeout: 10000 });
+      const watch = await win.getByRole('button', { name: 'Live Watch' }).getAttribute('title');
+      const watched = watch.split('\n')[1].replace(/^(监听路径：|Watching: )/, '');
+      const cli = path.join(ROOT, 'bin', 'frameflow.mjs');
+      const run = (args, input) => JSON.parse(execFileSync(process.execPath, [cli, ...args, '--json'], { encoding: 'utf8', input }));
+      const current = run(['inspect', watched]);
+      if (!current.brief.referenceSummary?.includes('镜')) throw new Error('Agent 无法读取已保存的参考拆片');
+      const asset = current.assets.find(item => item.kind === 'video');
+      const ops = JSON.stringify([{ type: 'setEditingPlan', script: '已经定稿的脚本',
+        shots: [{ title: '选中的实拍片段', assetId: asset.id, sourceIn: 0.5, sourceOut: 2, caption: '定稿字幕' }] }]);
+      const args = ['apply', watched, '--stdin', '--agent', 'Codex', '--label', '写入定稿分镜'];
+      if (!run([...args, '--dry-run'], ops).ok || !run(args, ops).ok) return false;
+      if (run(['inspect', watched]).clips[0].assetId !== current.clips[0].assetId) throw new Error('写入方案不应改动时间线');
+      await open.click();
+      await win.waitForFunction(() => document.querySelector('.editing-plan textarea')?.value === '已经定稿的脚本', null, { timeout: 10000 });
+      await shot('11-editing-plan');
+      await panel.getByRole('button', { name: '确认并组装初剪', exact: true }).click();
+      await panel.getByRole('button', { name: '确认替换主视频轨', exact: true }).click();
+      await panel.waitFor({ state: 'hidden' });
+      const track = win.locator('[data-lane="text"]');
+      await track.getByText('定稿字幕', { exact: true }).waitFor({ timeout: 10000 });
+      await win.keyboard.press('Control+z');
+      await track.getByText('定稿字幕', { exact: true }).waitFor({ state: 'hidden', timeout: 10000 });
+      return true;
+    });
+
+    await check('12 已运行的 Cine 切回 Agent 工作区并保留原工程', async () => {
+      await app.evaluate(({ app }, workspace) => app.emit('second-instance', {}, [], workspace, { workspace }), agentWorkspace);
+      await win.getByTitle(agentDataRoot, { exact: true }).waitFor();
+      if (await win.locator('.proj-card').count()) throw new Error('Agent 工作区不应看到其他工作区的工程');
+      await win.getByRole('button', { name: '使用已保存的工作区', exact: true }).click();
+      await win.getByTitle(chosenWorkspace, { exact: true }).waitFor();
+      await win.getByRole('button', { name: /clock/ }).first().waitFor();
+      return true;
+    });
+
   }
 } catch (e) {
   errors.push('[e2e] ' + e.message);
@@ -490,5 +470,7 @@ try {
   for (const r of results) console.log(`  ${r.ok ? '✔' : '✘'} ${r.name} (${r.ms}ms)${r.error ? ' — ' + r.error : ''}`);
   if (warnings.length) { console.log('\n[e2e] 警告：'); for (const w of warnings) console.log('  - ' + w); }
   if (errors.length) { console.log('\n[e2e] 发现错误：'); for (const e of errors) console.log('  - ' + e); process.exitCode = 1; } else log('无错误');
-  try { fs.rmSync(userData, { recursive: true, force: true }); fs.rmSync(dataRoot, { recursive: true, force: true }); } catch {}
+  for (const dir of [userData, dataRoot, agentWorkspace, chosenWorkspace]) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
 }

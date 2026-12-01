@@ -10,41 +10,34 @@ import { applyOps } from '../../../engine/ops.js';
 import { projectDuration } from '../../../engine/timeline.js';
 import { setDragAssets, importPaths } from '../../assetActions.js';
 import MediaProjectTab from './MediaProjectTab.jsx';
-import MediaLibraryTab from './MediaLibraryTab.jsx';
-import MediaWebTab from './MediaWebTab.jsx';
-import TechniquePanel from './TechniquePanel.jsx';
 import CaptionPanel from './CaptionPanel.jsx';
 import {
   readPref, writePref, fmtDur, normalizeBuiltinList, builtinMoods, filterBuiltinAudio, findBuiltinAssetId, builtinAudioAsset,
   builtinLicenseShort, planBuiltinClip, isExternalFileDrag, droppedFilePaths, canResolveDroppedPaths,
 } from './SideData.js';
 import {
-  STICKER_GROUPS, addSticker, TEXT_TEMPLATES, FANCY_TEXTS, addTextPreset, TRANSITION_ANIM, FX_ICONS, currentTarget,
+  TEXT_TEMPLATES, FANCY_TEXTS, addTextPreset, TRANSITION_ANIM, FX_ICONS, currentTarget,
 } from './StickerData.js';
 import '../../../styles/refine-side.css';
 
 export const CATEGORIES = [
-  { id: 'caption', label: '字幕', icon: 'text', title: '识别与编辑字幕' },
+  { id: 'caption', label: '字幕', icon: 'text', title: '编辑与导出字幕' },
   { id: 'media', label: '本地', icon: 'folder', search: '搜索项目素材' },
-  { id: 'library', label: '素材库', icon: 'layers', search: '搜索素材库' },
-  { id: 'web', label: '实拍', icon: 'camera', search: '搜索真人实拍，回车（如：咖啡 拉花）', title: '联网实拍（Pexels / Pixabay）' },
-  { id: 'audio', label: '音频', tab: '本地与联网', icon: 'music', search: '搜索音乐，回车联网搜索' },
+  { id: 'audio', label: '音频', tab: '本地', icon: 'music', search: '搜索项目音频' },
   { id: 'builtin', label: '内置', icon: 'headphones', search: '搜索曲名、情绪或作者', title: '内置音乐与音效：可试听，一键加到音频轨' },
   { id: 'text', label: '文字', icon: 'text' },
-  { id: 'sticker', label: '贴纸', icon: 'sparkles' },
   { id: 'transition', label: '转场', icon: 'transition' },
   { id: 'filter', label: '滤镜', icon: 'palette' },
   { id: 'effect', label: '特效', icon: 'wand' },
-  { id: 'technique', label: '技法', icon: 'book', title: '把专业拍摄/剪辑技法应用到所选镜头' },
 ];
 
 // 剪映式一级入口（4 组）；二级为顶部胶囊子标签。技法并入「效果」。
 // 「内置」只在有内置音频清单时出现（见 visibleSubs）。
 export const GROUPS = [
-  { id: 'material', label: '素材', icon: 'folder', subs: ['media', 'library', 'web'] },
+  { id: 'material', label: '素材', icon: 'folder', subs: ['media'] },
   { id: 'audio', label: '音频', icon: 'music', subs: ['audio', 'builtin'] },
-  { id: 'text', label: '文字', icon: 'text', subs: ['text', 'caption', 'sticker'] },
-  { id: 'effects', label: '效果', icon: 'wand', subs: ['transition', 'filter', 'effect', 'technique'] },
+  { id: 'text', label: '文字', icon: 'text', subs: ['text', 'caption'] },
+  { id: 'effects', label: '效果', icon: 'wand', subs: ['transition', 'filter', 'effect'] },
 ];
 
 function targetHint(selected) {
@@ -83,24 +76,6 @@ function TextPane() {
           </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-// ---------------- 贴纸 ----------------
-function StickerPane() {
-  return (
-    <div className="mpx-scroll">
-      {STICKER_GROUPS.map((g) => (
-        <React.Fragment key={g.id}>
-          <div className="mpx-section-title">{g.label}</div>
-          <div className="mpx-stickers">
-            {g.items.map((s) => (
-              <button key={s} type="button" className={'mpx-sticker' + (g.id === 'shape' ? ' shape' : '')} onClick={() => addSticker(s)} title="点击添加到播放头处">{s}</button>
-            ))}
-          </div>
-        </React.Fragment>
-      ))}
     </div>
   );
 }
@@ -463,7 +438,6 @@ export default function MediaPanel() {
   const cat = groupSubs.includes(subs[group]) ? subs[group] : groupSubs[0];
   const [visited, setVisited] = useState(() => ({ [cat]: true }));
   const [queries, setQueries] = useState({});
-  const [nonce, setNonce] = useState({});
   const [dropOver, setDropOver] = useState(false);
   const meta = CATEGORIES.find((c) => c.id === cat) || CATEGORIES[0];
 
@@ -472,8 +446,9 @@ export default function MediaPanel() {
   useEffect(() => {
     const onOpenMedia = (e) => {
       const detail = (e && e.detail) || {};
-      const targetTab = detail.tab || 'web';
-      const targetGroup = (GROUPS.find((g) => g.subs.includes(targetTab)) || GROUPS[0]).id;
+      const targetTab = detail.tab || 'media';
+      const targetGroup = GROUPS.find((g) => g.subs.includes(targetTab))?.id;
+      if (!targetGroup) return;
       const q = typeof detail.query === 'string' ? detail.query.trim() : '';
       setGroup(targetGroup);
       writePref('media.group', targetGroup);
@@ -485,9 +460,6 @@ export default function MediaPanel() {
       setVisited((v) => (v[targetTab] ? v : { ...v, [targetTab]: true }));
       if (q) {
         setQueries((qs) => ({ ...qs, [targetTab]: q }));
-        if (targetTab === 'web' || targetTab === 'audio') {
-          setNonce((n) => ({ ...n, [targetTab]: (n[targetTab] || 0) + 1 }));
-        }
       }
     };
     window.addEventListener('ff:open-media', onOpenMedia);
@@ -501,7 +473,6 @@ export default function MediaPanel() {
   const query = queries[cat] || '';
   const setQuery = (v) => setQueries((q) => ({ ...q, [cat]: v }));
   const onKeyDown = (e) => {
-    if (e.key === 'Enter' && (cat === 'web' || cat === 'audio')) { e.preventDefault(); setNonce((n) => ({ ...n, [cat]: (n[cat] || 0) + 1 })); }
     if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); }
   };
 
@@ -591,23 +562,13 @@ export default function MediaPanel() {
         </div>
         <div className="mp-body">
           {pane('media', <MediaProjectTab query={queries.media} />)}
-          {pane('library', <MediaLibraryTab query={queries.library} active={cat === 'library'} />)}
-          {pane('web', <MediaWebTab query={queries.web} searchNonce={nonce.web || 0} active={cat === 'web'} initialKind="video" />)}
-          {pane('audio', (
-            <div className="mpx-audio">
-              <div className="mpx-audio-local"><MediaProjectTab query={queries.audio} fixedKind="audio" /></div>
-              <div className="mpx-section-title pad">联网音乐</div>
-              <div className="mpx-audio-web"><MediaWebTab query={queries.audio} searchNonce={nonce.audio || 0} active={cat === 'audio'} initialKind="audio" fixedKind="audio" /></div>
-            </div>
-          ))}
+          {pane('audio', <MediaProjectTab query={queries.audio} fixedKind="audio" />)}
           {hasBuiltin && pane('builtin', <BuiltinAudioPane items={builtin} query={queries.builtin} active={cat === 'builtin'} />)}
           {pane('text', <TextPane />)}
           {pane('caption', hasProject ? <div className="mpx-scroll mpx-caption"><CaptionPanel active={cat === 'caption'} /></div> : null)}
-          {pane('sticker', <StickerPane />)}
           {pane('transition', <TransitionPane />)}
           {pane('filter', <FilterPane />)}
           {pane('effect', <EffectPane />)}
-          {pane('technique', <div className="mpx-tech"><TechniquePanel /></div>)}
         </div>
       </div>
     </div>

@@ -48,12 +48,12 @@ export default function AnalysisDetail({ onAdd }) {
 // 未选中视频：首次引导（6 宫格）+ 内置精选技法
 // ------------------------------------------------------------------
 const FEATURES = [
-  { icon: 'scissors', title: '镜头切分', text: '自动找出每一次剪切，抽取关键帧，算出每镜时长与剪辑节奏。' },
-  { icon: 'palette', title: '色彩与光线', text: '统计亮度、对比、饱和、冷暖与主色板，看懂整片的调色思路。' },
-  { icon: 'bolt', title: '运动与响度', text: '画面运动强度和声音起伏曲线，找到情绪高点与卡点位置。' },
-  { icon: 'text', title: '台词字幕', text: '有字幕的视频会把台词按时间整理出来，点一下就跳到那句话。' },
-  { icon: 'sparkles', title: 'AI 看关键帧', text: '标注景别、角度、运镜、光线、构图、转场与镜头用途。' },
-  { icon: 'book', title: '沉淀技法卡', text: '把学到的手法存成技法卡，一键应用到你自己的时间线。' },
+  { icon: 'scissors', title: '镜头切分', text: '识别剪切点与节奏' },
+  { icon: 'palette', title: '色彩与光线', text: '亮度、冷暖与主色板' },
+  { icon: 'bolt', title: '运动与响度', text: '动态强度与声音曲线' },
+  { icon: 'text', title: '台词字幕', text: '时间轴台词定位' },
+  { icon: 'sparkles', title: 'AI 看关键帧', text: '景别、运镜与构图' },
+  { icon: 'book', title: '沉淀技法卡', text: '保存并复用剪辑手法' },
 ];
 
 function LibraryHome({ analysesCount, myCount, listLoaded, onAdd }) {
@@ -65,8 +65,8 @@ function LibraryHome({ analysesCount, myCount, listLoaded, onAdd }) {
           <div className="lib-intro-hero">
             <span className="lib-intro-badge"><Icon name="film" size={20} /></span>
             <div>
-              <h2>把好视频「拆开」学</h2>
-              <p>粘贴 B站 / YouTube / 抖音链接，或选择本地视频。镜流会分析它的镜头、节奏、色彩、声音和台词，再整理成可复用的技法卡。</p>
+              <h2>拆片库</h2>
+              <p>导入视频链接或本地文件，自动拆解镜头与技法。</p>
             </div>
             {onAdd && (
               <div className="lib-intro-cta">
@@ -90,7 +90,7 @@ function LibraryHome({ analysesCount, myCount, listLoaded, onAdd }) {
         <section className="lib-home-head">
           <div>
             <h2>内置精选技法</h2>
-            <p>{BUILTIN_COUNT} 条离线可用的剪辑技法 · 我的技法卡 {myCount} 张 · 拆片记录 {analysesCount} 条。从左侧选择一条拆片查看详情。</p>
+            <p>{BUILTIN_COUNT} 条内置 · {myCount} 条自定义 · {analysesCount} 条拆片</p>
           </div>
         </section>
       )}

@@ -10,6 +10,7 @@ import { normalizeProject } from '../engine/model.js';
 import { migrateShotCaptions } from '../engine/firstcut.js';
 import { loadProject } from '../engine/migrations.js';
 import { projectDuration } from '../engine/timeline.js';
+import { activeAgentRange, snapshotAgentRange } from '../engine/agentRange.js';
 import { applyShortcutSettings } from './shortcuts/customKeys.js';
 import { t, getLocale } from './i18n.js';
 
@@ -156,7 +157,7 @@ function sameWatchPath(a, b) {
   return isWin ? na.toLowerCase() === nb.toLowerCase() : false;
 }
 
-/** 将时间线区间（range/focus）夹紧到 [0, maxDur]，越界或无效时清除 */
+/** 将时间线区间夹紧到 [0, maxDur]，越界或无效时清除 */
 function clampSpan(span, maxDur) {
   if (!span || typeof span !== 'object') return null;
   const rawStart = Number(span.start);
@@ -216,10 +217,11 @@ export const useStore = create((set, get) => ({
   // ---- 应用级 ----
   ready: false,
   appInfo: null,
+  workspaceSwitching: false,
   settings: null,
   aiStatus: null,
   projectList: [],
-  dialogs: { settings: false, export: false, help: false, newProject: false, shortcuts: false },
+  dialogs: { settings: false, export: false, help: false, newProject: false, shortcuts: false, editingPlan: false },
   toasts: [],
   // 界面持久化（写入 settings.ui）
   onboarding: { ...DEFAULT_ONBOARDING },
@@ -230,10 +232,11 @@ export const useStore = create((set, get) => ({
 
   // ---- 项目级 ----
   project: null,
-  mode: 'create', // 'create' | 'refine' | 'library'
+  mode: 'refine', // 'create' | 'refine' | 'library'
   selection: { ...EMPTY_SEL },
   range: null,  // 时间线框选 {start, end}
-  focus: null,  // 聚焦精修 {start, end}
+  agentRange: null,
+  agentRangeSaving: false,
   playhead: 0,
   playing: false,
   timelineZoom: 60, // 像素/秒
@@ -246,16 +249,20 @@ export const useStore = create((set, get) => ({
   // ================= 初始化 =================
   async init() {
     try {
-      const [appInfo, settings, projectList] = await Promise.all([
-        api.call('app:info').catch(() => null),
+      const [appInfo, initialSettings] = await Promise.all([
+        api.call('app:info', { editingOnly: true }).catch(() => null),
         api.call('settings:get').catch(() => null),
-        api.call('project:list').catch(() => []),
       ]);
+      let settings = initialSettings;
+      if (appInfo?.launchWorkspace) {
+        try { settings = await api.call('workspace:set', { folder: appInfo.launchWorkspace, agent: true }); }
+        catch (e) { get().toast(L('无法打开工作区：', 'Could not open workspace: ') + e.message, 'error'); }
+      }
+      const projectList = await api.call('project:list').catch(() => []);
       applySettingsSideEffects(settings);
-      set({ appInfo, settings, projectList, ...readUi(settings), ready: true });
-      get().refreshAI();
+      set({ appInfo: appInfo && { ...appInfo, dataRoot: settings?.resolvedDataRoot || appInfo.dataRoot }, settings, projectList, ...readUi(settings), ready: true });
       const lastId = settings && settings.ui && settings.ui.lastProjectId;
-      if (settings && settings.general && settings.general.openLastProject && lastId && !get().project
+      if (!appInfo?.launchWorkspace && settings && settings.general && settings.general.openLastProject && lastId && !get().project
         && Array.isArray(projectList) && projectList.some((p) => p && p.id === lastId)) {
         get().openProject(lastId).catch(() => {});
       }
@@ -269,7 +276,7 @@ export const useStore = create((set, get) => ({
       if (typeof api.onProjectExternalChange === 'function') {
         api.onProjectExternalChange((ev) => {
           if (!ev || !ev.project || typeof ev.project !== 'object') return;
-          const { project, liveWatch, selection, past, playhead, range, focus } = get();
+          const { project, liveWatch, selection, past, playhead, range, agentRange } = get();
           if (!project) return;
           const idMatches = !!(ev.id && project.id && project.id === ev.id);
           const pathMatches = !!(liveWatch && liveWatch.filePath && ev.filePath && sameWatchPath(liveWatch.filePath, ev.filePath));
@@ -301,7 +308,6 @@ export const useStore = create((set, get) => ({
           const totalDur = Math.max(0, Number(projectDuration(migrated)) || 0);
           const nextPlayhead = Math.min(totalDur, Math.max(0, Number(playhead) || 0));
           const nextRange = clampSpan(range, totalDur);
-          const nextFocus = clampSpan(focus, totalDur);
 
           const oldMedia = new Set(
             Object.values((project && project.assets) || {})
@@ -322,7 +328,7 @@ export const useStore = create((set, get) => ({
             selection: liveSelection(selection, migrated),
             playhead: nextPlayhead,
             range: nextRange,
-            focus: nextFocus,
+            agentRange: activeAgentRange(migrated, agentRange),
             saveState: 'saved',
             liveWatch: {
               ...(liveWatch || EMPTY_LIVE_WATCH),
@@ -341,6 +347,7 @@ export const useStore = create((set, get) => ({
         });
       }
       if (typeof api.onAppEvent === 'function') {
+        api.onAppEvent('app:openWorkspace', ({ folder }) => get().switchWorkspace(folder, { agent: true }));
         api.onAppEvent('app:openFile', async (payload) => {
           const filePath = payload && payload.path;
           if (!filePath) return;
@@ -390,7 +397,37 @@ export const useStore = create((set, get) => ({
     } catch {}
   },
   async refreshProjects() {
-    try { set({ projectList: await api.call('project:list') }); } catch {}
+    const root = get().settings?.resolvedDataRoot;
+    try {
+      const projectList = await api.call('project:list');
+      if (root === get().settings?.resolvedDataRoot) set({ projectList });
+    } catch {}
+  },
+
+  async switchWorkspace(folder, { agent = false } = {}) {
+    if (get().workspaceSwitching) return;
+    const current = get().settings?.resolvedDataRoot;
+    if (agent && typeof folder === 'string' && current && sameWatchPath(`${folder.replace(/[/\\]+$/, '')}/Cine`, current)) return;
+    if (get().dialogs.newProject || get().dialogs.editingPlan || get().dialogs.export ||
+        Object.values(get().jobs).some((job) => job.status === 'running')) {
+      get().toast(L('请先结束当前操作，再切换工作区', 'Finish the current action before switching workspaces'), 'warn');
+      return;
+    }
+    set({ workspaceSwitching: true });
+    try {
+      if (get().project && !(await get().closeProject({ refresh: false }))) return;
+      const settings = await api.call('workspace:set', { folder, agent });
+      set((state) => ({
+        settings,
+        appInfo: state.appInfo && { ...state.appInfo, dataRoot: settings.resolvedDataRoot },
+        projectList: [],
+      }));
+      await get().refreshProjects();
+    } catch (e) {
+      get().toast(L('无法打开工作区：', 'Could not open workspace: ') + e.message, 'error');
+    } finally {
+      set({ workspaceSwitching: false });
+    }
   },
 
   // ================= 项目打开/新建 =================
@@ -418,12 +455,12 @@ export const useStore = create((set, get) => ({
       future: [],
       selection: { ...EMPTY_SEL },
       range: null,
-      focus: null,
+      agentRange: null,
       playhead: 0,
       playing: false,
       saveState: 'saved',
       liveWatch: { ...EMPTY_LIVE_WATCH },
-      mode: project.tracks.video.length ? 'refine' : 'create',
+      mode: 'refine',
     });
     if (migrated) get().scheduleSave();
     if (repairs.length) {
@@ -442,6 +479,7 @@ export const useStore = create((set, get) => ({
         if (res && res.ok && get().project && get().project.id === lastProjectId) {
           const prev = get().liveWatch || EMPTY_LIVE_WATCH;
           set({
+            agentRange: activeAgentRange(get().project, res.agentRange),
             liveWatch: {
               ...prev,
               active: true,
@@ -481,11 +519,11 @@ export const useStore = create((set, get) => ({
       future: [],
       selection: { ...EMPTY_SEL },
       range: null,
-      focus: null,
+      agentRange: null,
       playhead: 0,
       playing: false,
       liveWatch: { ...EMPTY_LIVE_WATCH },
-      mode: project.tracks.video.length ? 'refine' : 'create',
+      mode: 'refine',
     });
     get().scheduleSave(0);
     get().refreshProjects();
@@ -497,6 +535,7 @@ export const useStore = create((set, get) => ({
         if (res && res.ok && get().project && get().project.id === lastProjectId) {
           const prev = get().liveWatch || EMPTY_LIVE_WATCH;
           set({
+            agentRange: activeAgentRange(get().project, res.agentRange),
             liveWatch: {
               ...prev,
               active: true,
@@ -514,7 +553,7 @@ export const useStore = create((set, get) => ({
    * 弹出带「仍然关闭」按钮的提示并返回 false；force 为 true 时不管成败都关闭。
    * @returns {Promise<boolean>} 是否真的关闭了
    */
-  async closeProject({ force = false } = {}) {
+  async closeProject({ force = false, refresh = true } = {}) {
     const ok = await get().saveNow();
     if (ok === false && !force) {
       get().toast(
@@ -536,9 +575,9 @@ export const useStore = create((set, get) => ({
     clearTimeout(saveRetryTimer);
     saveRetryTimer = null;
     saveRetry = 0;
-    api.call('project:unwatch').catch(() => {});
-    set({ project: null, playing: false, saveState: 'saved', liveWatch: { ...EMPTY_LIVE_WATCH } });
-    get().refreshProjects();
+    await api.call('project:unwatch').catch(() => {});
+    set({ project: null, agentRange: null, playing: false, saveState: 'saved', liveWatch: { ...EMPTY_LIVE_WATCH } });
+    if (refresh) get().refreshProjects();
     return true;
   },
 
@@ -785,7 +824,30 @@ export const useStore = create((set, get) => ({
   selectShot(shotId) { set({ selection: { ...get().selection, shotId } }); },
   clearSelection() { set({ selection: { ...EMPTY_SEL, shotId: get().selection.shotId } }); },
   setRange(range) { set({ range }); },
-  setFocus(focus) { set({ focus }); },
+  async setAgentRange(range) {
+    const { project, liveWatch: { filePath }, agentRangeSaving } = get();
+    if (agentRangeSaving) return;
+    if (!project || !filePath) {
+      get().toast(L('工程连接还未就绪，请稍后重试', 'Project connection is not ready. Try again shortly.'), 'warn');
+      return;
+    }
+    const selection = snapshotAgentRange(project, range);
+    if (range && !selection) return;
+    set({ agentRangeSaving: true });
+    try {
+      if (selection && get().saveState !== 'saved' && !(await get().saveNow())) throw new Error(L('请先保存工程', 'Save the project first'));
+      if (get().liveWatch.filePath !== filePath) return;
+      if (selection && !activeAgentRange(get().project, selection)) throw new Error(L('时间线已变化，请重新选择', 'The timeline changed. Select the range again'));
+      await api.call('project:setAgentRange', { filePath, range: selection });
+      if (get().liveWatch.filePath === filePath) {
+        set({ agentRange: selection, ...(selection ? { range: null } : {}) });
+      }
+    } catch (e) {
+      get().toast(L('无法更新 Agent 修改区间：', 'Could not update Agent edit range: ') + e.message, 'error');
+    } finally {
+      set({ agentRangeSaving: false });
+    }
+  },
   setPlayhead(t) { set({ playhead: Math.max(0, Number(t) || 0) }); },
   setPlaying(playing) { set({ playing: !!playing }); },
   setTimelineZoom(z) { set({ timelineZoom: Math.max(8, Math.min(400, z)) }); },

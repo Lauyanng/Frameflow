@@ -26,9 +26,9 @@ export default function LibraryMode() {
             <span>拆片库</span>
           </div>
           <div className="lib-left-actions">
-            <Button className="lib-add-btn" icon="plus" data-tour="library-add" onClick={() => openAdd('add')} title="粘贴链接或选择本地视频进行拆片">拆片</Button>
-            <Button variant="ghost" icon="folder" onClick={() => pickLocalVideos()} title="一次选择多个本地视频批量拆片">批量导入</Button>
-            <Button variant="ghost" icon="globe" onClick={() => openAdd('topic')} title="输入主题，让镜流帮你找视频学习" />
+            <Button className="lib-add-btn" icon="plus" data-tour="library-add" onClick={() => openAdd('add')} title="添加拆片">拆片</Button>
+            <Button variant="ghost" icon="folder" onClick={() => pickLocalVideos()} title="批量导入">批量导入</Button>
+            <Button variant="ghost" icon="globe" onClick={() => openAdd('topic')} title="按主题找视频" />
           </div>
         </div>
         <div className="lib-left-body">

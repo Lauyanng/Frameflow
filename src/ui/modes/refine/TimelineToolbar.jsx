@@ -1,6 +1,7 @@
 // 时间线工具条：图标按钮 + 悬停提示（含快捷键），不可用时置灰。全部编辑动作经 timelineActions → store.apply。
-import React, { memo } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { useStore } from '../../store.js';
+import { startVelocityScrub } from '../../components/sliderScrub.js';
 import { kbdOf } from '../../shortcuts/registry.js';
 import { useShortcutsVersion } from '../../shortcuts/customKeys.js';
 import { zoomToSlider, sliderToZoom } from './timelineUtils.js';
@@ -84,6 +85,8 @@ function TimelineToolbar({ layout, duration, pps, hasSelection, onFit }) {
   const sel = layout.find((it) => (clipIds || []).includes(it.clip.id)) || (atId ? layout.find((it) => it.clip.id === atId) || null : null);
   const noClip = '先选中镜头或把播放头放在镜头上';
 
+  const zoomScrub = useRef(null);
+  useEffect(() => () => { if (zoomScrub.current) { zoomScrub.current(); zoomScrub.current = null; } }, []);
   return (
     <div className="tl-toolbar" role="toolbar" aria-label="时间线工具">
       <div className="tl-tool-group">
@@ -117,6 +120,16 @@ function TimelineToolbar({ layout, duration, pps, hasSelection, onFit }) {
         <input
           type="range" className="slider tl-zoom-slider" min={0} max={100} step={0.5}
           value={zoomToSlider(pps)}
+          style={{ '--pct': `${zoomToSlider(pps)}%` }}
+          onPointerDown={(e) => {
+            if (e.button != null && e.button !== 0) return;
+            if (zoomScrub.current) { zoomScrub.current(); zoomScrub.current = null; }
+            zoomScrub.current = startVelocityScrub(e, {
+              min: 0, max: 100, step: 0.5, value: zoomToSlider(pps),
+              onMove: (v) => useStore.getState().setTimelineZoom(sliderToZoom(v)),
+              onEnd: () => { zoomScrub.current = null; },
+            });
+          }}
           onChange={(e) => useStore.getState().setTimelineZoom(sliderToZoom(Number(e.target.value)))}
           aria-label="时间线缩放"
           title={`缩放：${Math.round(pps)} 像素/秒（Ctrl+滚轮）`}

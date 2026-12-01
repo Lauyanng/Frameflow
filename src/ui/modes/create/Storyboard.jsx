@@ -75,7 +75,7 @@ function Toolbar({ stats, blocked, ready, readyCount }) {
           items={genItems}
           menuWidth={272}
         />
-        <Button icon="book" onClick={() => openBrief(true)}>简报</Button>
+        <Button icon="book" onClick={() => openBrief(true)}>创意</Button>
         <span className="grow" />
         <CrSegmented size="sm" options={VIEW_OPTIONS} value={view} onChange={(v) => setUI({ view: v })} />
         <span ref={moreRef}>
@@ -143,7 +143,7 @@ function EmptyBoard({ busy }) {
           </div>
         )}
       >
-        现在没有连接 AI：可以先在左边说说想拍什么，或者直接按创意简报用本地模板出一版分镜。连上 AI 后，分镜会更贴合你的想法。
+        现在没有连接 AI：可以先在左边说说想拍什么，或者直接按创意用本地模板出一版分镜。连上 AI 后，分镜会更贴合你的想法。
       </Empty>
     );
   }

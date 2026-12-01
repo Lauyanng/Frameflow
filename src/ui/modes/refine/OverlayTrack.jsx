@@ -109,7 +109,7 @@ function OverlayTrack({ project, track, pps, height, tools, onMenu, flags, viewS
   const cls = 'tl-lane tl-lane-overlay' + (flags && flags.hidden ? ' is-hidden' : '') + (flags && flags.locked ? ' is-locked' : '');
   return (
     <div className={cls} data-lane={`overlay:${track}`} data-ov-track={track} style={{ height }}>
-      {!list.length && <div className="tl-lane-ph">拖入图片或视频叠加到画面上</div>}
+      {!list.length && <div className="tl-lane-ph">拖入画中画素材</div>}
       {shown.map((o) => {
         const d = draft && draft.id === o.id ? draft : null;
         const eff = d ? { ...o, in: d.in, out: d.out } : o;

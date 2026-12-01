@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useStore } from '../../store.js';
 import api from '../../api.js';
 import { Button, Empty, Icon, fmtTime } from '../../components/ui.jsx';
+import { startVelocityScrub } from '../../components/sliderScrub.js';
 import { ASPECTS } from '../../../engine/model.js';
 import { renderFrame, isPrevizSource } from '../../../render/compositor.js';
 import { createMediaPool, slewToClock } from '../../../render/mediaPool.js';
@@ -11,8 +12,6 @@ import {
   getLayout, getDuration, currentIndex, loopBounds, usePlaybackPrefs, playRate,
   togglePlay, stepFrames, goStart, goEnd, useShuttle, shuttleBadge, stopShuttle,
 } from './usePlayback.js';
-import { shotRangeLabel } from './timelineUtils.js';
-import { itemsInRange } from '../../../engine/timeline.js';
 import TransformOverlay, { useTfUi } from './TransformOverlay.jsx';
 
 const MAX_RENDER_W = 1920;
@@ -60,8 +59,6 @@ export default function Preview() {
   const playing = useStore((s) => s.playing);
   const reverseShuttling = useShuttle((s) => s.rate < 0);
   const isPlaying = playing || reverseShuttling;
-  const focus = useStore((s) => s.focus);
-  const setMode = useStore((s) => s.setMode);
   const previewQuality = useStore((s) => s.settings?.editing?.previewQuality || 'auto');
   const loop = usePlaybackPrefs((s) => s.loop);
   const volume = usePlaybackPrefs((s) => s.volume);
@@ -281,6 +278,8 @@ export default function Preview() {
   };
 
   const effVolume = muted ? 0 : volume;
+  const volScrub = useRef(null);
+  useEffect(() => () => { if (volScrub.current) { volScrub.current(); volScrub.current = null; } }, []);
   const safe = useTfUi((s) => s.safe);
 
   return (
@@ -303,7 +302,6 @@ export default function Preview() {
           />
           {!isEmpty && <TransformOverlay width={disp.w} height={disp.h} />}
           {!isEmpty && <ShotCorner />}
-          {focus && <FocusHint focus={focus} loop={loop} />}
         </div>
         {isEmpty && (
           <div className="pv-empty">
@@ -313,11 +311,10 @@ export default function Preview() {
               action={(
                 <div className="row" style={{ justifyContent: 'center' }}>
                   <Button variant="secondary" icon="upload" onClick={() => importFilesDialog({ toTimeline: true }).catch(() => {})}>导入素材</Button>
-                  <Button variant="ai" icon="sparkles" onClick={() => setMode('create')}>去创作模式一键成片</Button>
                 </div>
               )}
             >
-              把左侧素材拖到下方时间线，或先去「创作」让 AI 导演帮你规划镜头、自动配真人实拍。
+              导入素材开始剪辑，或把左侧素材拖到下方时间线。
             </Empty>
           </div>
         )}
@@ -343,6 +340,16 @@ export default function Preview() {
             <Button variant="ghost" size="sm" icon={effVolume === 0 ? 'mute' : 'volume'} onClick={() => usePlaybackPrefs.getState().setMuted(!muted)} />
             <div className="pv-vol-pop">
               <input type="range" className="slider pv-volume" min={0} max={1} step={0.01} value={effVolume}
+                style={{ '--pct': `${effVolume * 100}%` }}
+                onPointerDown={(e) => {
+                  if (e.button != null && e.button !== 0) return;
+                  if (volScrub.current) { volScrub.current(); volScrub.current = null; }
+                  volScrub.current = startVelocityScrub(e, {
+                    min: 0, max: 1, step: 0.01, value: effVolume,
+                    onMove: (v) => usePlaybackPrefs.getState().setVolume(v),
+                    onEnd: () => { volScrub.current = null; },
+                  });
+                }}
                 onChange={(e) => usePlaybackPrefs.getState().setVolume(Number(e.target.value))} aria-label="预览音量" />
             </div>
           </div>
@@ -447,24 +454,10 @@ function CurrentShotLabel() {
     <span className="pv-hover-info">
       <span className="pv-shot-no">{num}</span>
       <span className="pv-shot-name ellipsis">{name}</span>
-      {previz && <span className="pv-shot-flag" title="示意画面，导出带水印；在属性面板可一键替换为真人实拍">示意</span>}
+      {previz && <span className="pv-shot-flag" title="示意画面，导出带水印；可在属性面板替换为本地素材">示意</span>}
     </span>
   );
 }
-function FocusHint({ focus, loop }) {
-  const project = useStore((s) => s.project);
-  const layout = getLayout(project);
-  const idx = itemsInRange(layout, focus.start, focus.end).map((it) => it.index);
-  const label = shotRangeLabel(idx);
-  return (
-    <span className="pv-focus" title="正在聚焦精修该时间段；AI 修改会参考全片风格保持一致">
-      <Icon name="focus" size={13} />
-      聚焦精修 {fmtTime(focus.start, false)}–{fmtTime(focus.end, false)}{label ? `（${label}）` : ''}
-      {loop ? ' · 段内循环' : ''}
-    </span>
-  );
-}
-
 function TimeDisplay() {
   const project = useStore((s) => s.project);
   const dur = getDuration(project);

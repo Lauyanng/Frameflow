@@ -1,5 +1,5 @@
 // frameflow-mcp：薄 stdio MCP Server 真实进程 JSON-RPC 2.0 端到端单测。
-// 覆盖 ndjson 与 Content-Length 双协议帧、全部 6 个工具、--readonly 只读门禁、UNC 拒绝与 stdin 关闭干净退出。
+// 覆盖 ndjson 与 Content-Length 双协议帧、工具调用、--readonly 只读门禁、UNC 拒绝与 stdin 关闭干净退出。
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OP_TYPES } from '../src/engine/ops.js';
+import { snapshotAgentRange } from '../src/engine/agentRange.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -152,7 +153,7 @@ function startMcpServer({ args = [], framing = 'ndjson' } = {}) {
   return { child, request, notify, callTool, closeAndWait, getStderr: () => stderrText };
 }
 
-test('MCP stdio（ndjson）：initialize、tools/list（6 工具）、全工具链与 stdin 关闭干净退出 0', async () => {
+test('MCP stdio（ndjson）：initialize、tools/list、全工具链与 stdin 关闭干净退出 0', async () => {
   const dir = makeTmpDir('ff-mcp-ndjson-');
   const projPath = path.join(dir, 'mcp-demo.ffproj');
   const bakPath = path.join(dir, 'mcp-demo.bak.ffproj');
@@ -175,11 +176,12 @@ test('MCP stdio（ndjson）：initialize、tools/list（6 工具）、全工具�
     const pong = await client.request('ping');
     assert.deepEqual(pong.result, {});
 
-    // 2. tools/list 验证全部 6 个工具
+    // 2. tools/list 验证全部工具
     const list = await client.request('tools/list');
     assert.equal(list.error, undefined);
     const names = list.result.tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
+      'frameflow_agent_status',
       'frameflow_apply_ops',
       'frameflow_export_srt',
       'frameflow_inspect',
@@ -220,9 +222,21 @@ test('MCP stdio（ndjson）：initialize、tools/list（6 工具）、全工具�
     assert.equal(insRes.payload.clips.length, sbRes.payload.clipCount);
     assert.equal(typeof insRes.payload.summary, 'string');
     assert.ok(insRes.payload.summary.length > 10);
+    const storedProject = JSON.parse(fs.readFileSync(projPath, 'utf8'));
+    const mark = snapshotAgentRange(storedProject, { start: 0.2, end: 1.2 });
+    fs.writeFileSync(`${projPath}.agent-range.json`, JSON.stringify(mark));
+    const withRange = await client.callTool('frameflow_inspect', { filePath: projPath });
+    assert.deepEqual(withRange.payload.agentRange, { start: 0.2, end: 1.2, clipIds: [insRes.payload.clips[0].id] });
 
     // 6. frameflow_apply_ops（dryRun: true 不改文件；dryRun: false 写盘 + .bak + meta.lastAgentEdit）
     const beforeRaw = fs.readFileSync(projPath, 'utf8');
+    const busy = await client.callTool('frameflow_agent_status', { filePath: projPath, message: '正在修改开场' });
+    assert.equal(busy.isError, false);
+    assert.equal(JSON.parse(fs.readFileSync(`${projPath}.agent-status.json`, 'utf8')).message, '正在修改开场');
+    const idle = await client.callTool('frameflow_agent_status', { filePath: projPath, message: '' });
+    assert.equal(idle.isError, false);
+    assert.equal(idle.payload.expiresAt, 0);
+    assert.equal(fs.readFileSync(projPath, 'utf8'), beforeRaw);
     const ops = [
       { type: 'setLook', target: { mode: 'index', indices: [1] }, look: 'film-warm', lookStrength: 0.75 },
       {
@@ -356,6 +370,7 @@ test('MCP --readonly：隐藏写工具、拒绝 frameflow_apply_ops 与 frameflo
       'frameflow_stock_search',
     ]);
     assert.ok(!names.includes('frameflow_apply_ops'));
+    assert.ok(!names.includes('frameflow_agent_status'));
     assert.ok(!names.includes('frameflow_storyboard'));
 
     // 强制调用 frameflow_apply_ops 必须被拒绝

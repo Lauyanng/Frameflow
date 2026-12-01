@@ -36,7 +36,7 @@ export default function InspAudio({ items, target = 'clip', disabled }) {
 
   return (
     <>
-      {noAudio && <div className="insp-note"><span className="grow">{asset.kind === 'video' ? '此素材没有声音。' : '图片/示意画面没有声音。'}可在音频轨添加音乐或配音。</span></div>}
+      {noAudio && <div className="insp-note"><span className="grow">{asset.kind === 'video' ? '无音轨' : '静帧无音轨'}</span></div>}
       <InspSection id="u-basic" title="音量" icon="volume" badge={muted ? '静音' : null}>
         <InspRow label="静音">
           <Switch checked={muted} disabled={disabled} onChange={(mute) => now(setVol({ mute }), mute ? '静音' : '取消静音')} />

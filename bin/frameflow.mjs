@@ -46,6 +46,7 @@ import { loadProject, CURRENT_VERSION } from '../src/engine/migrations.js';
 import { OP_TYPES, EXT_OPS, PASTE_KEYS, applyOps } from '../src/engine/ops.js';
 import { projectSummary } from '../src/engine/summary.js';
 import { layoutVideo, projectDuration, trackFlags, overlayDuration } from '../src/engine/timeline.js';
+import { activeAgentRange } from '../src/engine/agentRange.js';
 import { KEY_PATHS, EASES } from '../src/engine/keyframes.js';
 import { buildFirstCut } from '../src/engine/firstcut.js';
 import { textsToSrt } from '../src/engine/captions.js';
@@ -66,6 +67,8 @@ import {
 const require = createRequire(import.meta.url);
 const urlSafety = require('../electron/lib/urlSafety.cjs');
 const pathsLib = require('../electron/lib/paths.cjs');
+const { statusPath, statusPayload } = require('../electron/lib/agentStatus.cjs');
+const { readAgentRange } = require('../electron/lib/agentRange.cjs');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -382,6 +385,11 @@ const COMMAND_SPECS = {
     values: ['ops', 'ops-json', 'label', 'agent', 'playhead'],
     aliases: { h: 'help', v: 'version' },
   },
+  'agent-status': {
+    bools: ['clear'],
+    values: ['message'],
+    aliases: { h: 'help', v: 'version' },
+  },
   storyboard: {
     bools: ['first-cut'],
     values: ['brief', 'duration', 'aspect', 'name', 'agent'],
@@ -556,6 +564,10 @@ export function formatHelp(topic = null) {
       'Exits 2 without mutating if destructive confirmation is required and --allow-destructive is omitted.',
       'Creates <file>.bak.ffproj backup and stamps meta.lastAgentEdit on write.',
     ].join('\n'),
+    'agent-status': [
+      'Usage: frameflow agent-status <project> (--message <text> | --clear) [--json]',
+      'Show a short activity in Cine for up to five minutes, or return to the waiting state.',
+    ].join('\n'),
     storyboard: [
       'Usage: frameflow storyboard <file.ffproj> --brief "<prompt>" [--duration 30] [--aspect 16:9] [--name <name>] [--first-cut] [--agent "<name>"] [--json]',
       '',
@@ -602,6 +614,7 @@ export function formatHelp(topic = null) {
     '  inspect <file.ffproj>     Inspect timeline clips, tracks, assets, and summary',
     '  ops-schema                Print all OP_TYPES, enums, and categorized op examples',
     '  apply <file.ffproj>       Lint, gate, diff, and atomically apply edit operations',
+    '  agent-status <file>       Show an activity message in Cine, or clear it',
     '  storyboard <file.ffproj>  Generate brief & storyboard (and optional --first-cut)',
     '  breakdown <video-path>    Headless shot boundaries, pacing, colors, and beat analysis',
     '  stock search "<query>"    Search zero-key licensed stock media (Commons/Openverse/Archive/NASA)',
@@ -659,6 +672,11 @@ export function buildOpsSchema() {
         { type: 'setFx', target: { mode: 'index', indices: [1] }, fx: { grain: 0.25, letterbox: 0.15 }, relative: false },
         { type: 'harmonize', target: { mode: 'all' }, strength: 0.6 },
       ],
+    },
+    editingPlan: {
+      title: 'Editing plan (does not change the timeline)',
+      ops: ['setEditingPlan'],
+      examples: [{ type: 'setEditingPlan', script: 'Opening narration', shots: [{ title: 'Opening', assetId: '<assetId>', sourceIn: 1, sourceOut: 4, caption: 'Opening', voiceover: 'Opening narration' }] }],
     },
     transitions: {
       title: 'Transitions',
@@ -888,7 +906,9 @@ async function cmdInspect(positionals, flags, ctx) {
 
   const layout = layoutVideo(project);
   const duration = round3(projectDuration(project, layout));
-  const summary = projectSummary(project, focus ? { focus } : {});
+  const selected = activeAgentRange(project, readAgentRange(resolved), layout);
+  const agentRange = selected && { start: selected.start, end: selected.end, clipIds: selected.clipIds };
+  const summary = projectSummary(project, { focus: focus || agentRange });
   const texts = (project.tracks && Array.isArray(project.tracks.text)) ? project.tracks.text : [];
   const audios = (project.tracks && Array.isArray(project.tracks.audio)) ? project.tracks.audio : [];
   const overlays = Array.isArray(project.overlays) ? project.overlays : [];
@@ -985,6 +1005,7 @@ async function cmdInspect(positionals, flags, ctx) {
     settings: project.settings,
     duration,
     focus,
+    agentRange,
     counts: {
       clips: clips.length,
       texts: textItems.length,
@@ -1002,6 +1023,7 @@ async function cmdInspect(positionals, flags, ctx) {
     assets: assetItems,
     trackState: project.trackState,
     brief: project.brief,
+    storyboard,
     meta: project.meta || null,
     summary,
     repairs,
@@ -1009,6 +1031,7 @@ async function cmdInspect(positionals, flags, ctx) {
   };
 
   const humanLines = [summary];
+  if (agentRange) humanLines.push(`Agent edit range: ${round3(agentRange.start)}–${round3(agentRange.end)}s`);
   if (project.meta && project.meta.lastAgentEdit) {
     const e = project.meta.lastAgentEdit;
     humanLines.push(`Last agent edit: ${e.at || '?'} by ${e.agent || 'cli'}${e.label ? ` (${e.label})` : ''}`);
@@ -1039,6 +1062,18 @@ async function cmdOpsSchema(positionals) {
   }
   lines.push('Tip: run "frameflow ops-schema --json" for full examples and valid enum lists.');
   return { exitCode: 0, data: schema, human: lines.join('\n') };
+}
+
+function cmdAgentStatus(positionals, flags, ctx) {
+  if (positionals.length !== 1 || (typeof flags.message === 'string') === !!flags.clear) {
+    throw new CliError(2, 'Usage: frameflow agent-status <project> (--message <text> | --clear)');
+  }
+  let status;
+  try { status = statusPayload(flags.clear ? '' : flags.message); }
+  catch (err) { throw new CliError(2, err.message); }
+  const { resolved } = readProjectFile(positionals[0], ctx.cwd);
+  atomicWriteFile(statusPath(resolved), JSON.stringify(status), ctx.cwd);
+  return { data: { ok: true, ...status }, human: status.message || 'Agent status cleared' };
 }
 
 async function cmdApply(positionals, flags, ctx) {
@@ -1136,7 +1171,8 @@ async function cmdApply(positionals, flags, ctx) {
 
   const next = appliedRes.project;
   const diff = diffProject(before, next);
-  const diffSummary = summarizeDiff(diff);
+  const diffSummary = ops.some(op => op.type === 'setEditingPlan')
+    ? [...summarizeDiff(diff), '更新脚本与分镜'] : summarizeDiff(diff);
   const confirm = needsConfirm({ ops, before, after: next, diff });
   const dryRun = !!flags['dry-run'];
   const allowDestructive = !!flags['allow-destructive'];
@@ -1892,6 +1928,7 @@ export async function runCli(argv = [], io = {}) {
       case 'inspect': result = await cmdInspect(positionals, flags, ctx); break;
       case 'ops-schema': result = await cmdOpsSchema(positionals, flags, ctx); break;
       case 'apply': result = await cmdApply(positionals, flags, ctx); break;
+      case 'agent-status': result = cmdAgentStatus(positionals, flags, ctx); break;
       case 'storyboard': result = await cmdStoryboard(positionals, flags, ctx); break;
       case 'breakdown': result = await cmdBreakdown(positionals, flags, ctx); break;
       case 'stock': result = await cmdStock(positionals, flags, ctx); break;

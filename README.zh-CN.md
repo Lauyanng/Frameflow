@@ -1,3 +1,7 @@
+## Cine 工作台
+
+Cine 是用户与自己的 Agent 共用的本地剪辑工作台。在 Cine 导入素材，回到 Agent 对话商量并确认方案，再在 Cine 预览更新后的时间线。Windows 源码版运行 `npm ci` 安装依赖，运行 `npm run dev` 启动。查看[本版改动清单](./CHANGELOG.md#cine-工作台改动清单--2026-12-01)。下方为上游 Frameflow 的说明。
+
 <div align="center">
 
 <picture>

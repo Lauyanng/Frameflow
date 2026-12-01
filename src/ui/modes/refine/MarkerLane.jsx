@@ -30,7 +30,7 @@ function MarkerLane({ markers, pps, height, tools, selectedId }) {
 
   return (
     <div className="tl-lane tl-lane-marker" data-lane="marker" style={{ height }}>
-      {!list.length && <div className="tl-lane-ph small">标记：按 M 在播放头处打点，用于对齐节拍或备注</div>}
+      {!list.length && <div className="tl-lane-ph small">按 M 添加标记</div>}
       {list.map((m) => {
         const t = draft && draft.id === m.id ? draft.t : m.t;
         return (

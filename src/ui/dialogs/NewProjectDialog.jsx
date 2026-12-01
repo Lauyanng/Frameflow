@@ -1,8 +1,9 @@
-// New Project Dialog: project name, aspect ratio presets, frame rate, and media source overview.
+// Set up a project from the selected media files.
 import React, { useEffect, useRef, useState } from 'react';
 import useStore from '../store.js';
+import { importPaths } from '../assetActions.js';
 import { t, useLocale, useT } from '../i18n.js';
-import { Modal, Button, Field, Segmented, Spinner, Icon } from '../components/ui.jsx';
+import { Modal, Button, Field, Segmented, Spinner } from '../components/ui.jsx';
 
 export const ASPECT_CHOICES = [
   { value: '16:9', key: '16_9', title: '横屏 16:9', size: '1920 × 1080', platforms: 'B站、YouTube、西瓜视频', note: '电脑和电视观看的标准画幅，适合教程、Vlog、宣传片。' },
@@ -37,21 +38,22 @@ function defaultName() {
 
 const FPS_CHOICES = [24, 25, 30, 50, 60];
 
-export default function NewProjectDialog({ onClose }) {
+export default function NewProjectDialog({ paths = [], onClose }) {
   const locale = useLocale();
   const tr = useT();
   const settings = useStore((s) => s.settings);
   const newProject = useStore((s) => s.newProject);
   const toast = useStore((s) => s.toast);
-  const setMode = useStore((s) => s.setMode);
-  const [name, setName] = useState(defaultName);
+  const [name, setName] = useState(() => (
+    paths[0]?.split(/[/\\]/).pop().replace(/\.[^.]+$/, '').slice(0, 60) || defaultName()
+  ));
   const [aspect, setAspect] = useState(() => {
     const a = settings && settings.editing && settings.editing.aspect;
     return ASPECT_CHOICES.some((c) => c.value === a) ? a : '16:9';
   });
   const [fps, setFps] = useState(() => {
     const f = Number(settings && settings.editing && settings.editing.fps);
-    return Number.isFinite(f) && f >= 12 && f <= 60 ? f : 30;
+    return FPS_CHOICES.includes(f) ? f : 30;
   });
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
@@ -59,32 +61,21 @@ export default function NewProjectDialog({ onClose }) {
   useEffect(() => { if (inputRef.current) { inputRef.current.focus(); inputRef.current.select(); } }, []);
 
   const busyRef = useRef(false);
-  const create = async (chosen) => {
+  const create = async () => {
     if (busyRef.current) return;
-    const asp = typeof chosen === 'string' ? chosen : aspect;
     const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || tr('app.untitledProject');
     busyRef.current = true;
     setBusy(true);
     try {
-      await newProject({ name: n, aspect: asp, fps });
-      setMode('create');
-      const ai = useStore.getState().aiStatus;
-      const provider = String((ai && ai.provider) || '').toLowerCase();
-      const aiReady = !!(ai && ai.ready && provider && provider !== 'local' && provider !== 'none');
-      if (aiReady) {
-        toast(tr('newProject.toastCreatedAi', { name: n }), 'success');
-      } else {
-        toast(tr('newProject.toastCreatedLocal', { name: n }), 'info', undefined, {
-          key: 'new-project-ai',
-          action: { label: tr('newProject.connectAi'), run: () => useStore.getState().openDialog('settings', 'ai') },
-        });
-      }
-      if (onClose) onClose();
+      await newProject({ name: n, aspect, fps });
     } catch (e) {
       toast(tr('newProject.toastFailed', { error: e.message }), 'error');
       busyRef.current = false;
       setBusy(false);
+      return;
     }
+    onClose?.();
+    await importPaths(paths, { toTimeline: true });
   };
 
   const current = ASPECT_CHOICES.find((c) => c.value === aspect) || ASPECT_CHOICES[0];
@@ -100,9 +91,9 @@ export default function NewProjectDialog({ onClose }) {
       className="np-modal"
       footer={(
         <>
-          <span className="grow hint">{tr('newProject.footerHint')}</span>
+          <span className="grow" />
           <Button onClick={onClose} disabled={busy}>{tr('app.cancel')}</Button>
-          <Button variant="primary" icon={busy ? undefined : 'plus'} onClick={() => create()} disabled={busy}>
+          <Button variant="primary" icon={busy ? undefined : 'plus'} onClick={create} disabled={busy}>
             {busy ? <><Spinner /> {tr('newProject.creating')}</> : tr('newProject.createBtn')}
           </Button>
         </>
@@ -114,6 +105,7 @@ export default function NewProjectDialog({ onClose }) {
           className="input np-name"
           value={name}
           maxLength={60}
+          disabled={busy}
           placeholder={tr('newProject.namePlaceholder')}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); create(); } }}
@@ -130,15 +122,12 @@ export default function NewProjectDialog({ onClose }) {
               aria-checked={aspect === c.value}
               className={'np-aspect' + (aspect === c.value ? ' active' : '')}
               onClick={() => setAspect(c.value)}
-              onDoubleClick={() => { setAspect(c.value); create(c.value); }}
-              title={tr('newProject.aspectCardTitle')}
               disabled={busy}
             >
               <AspectGlyph aspect={c.value} />
               <span className="np-aspect-title">{tr(`newProject.aspect.${c.key}.title`)}</span>
               <span className="np-aspect-size mono">{c.size}</span>
               <span className="np-aspect-platforms">{tr(`newProject.aspect.${c.key}.platforms`)}</span>
-              {aspect === c.value && <span className="np-check" aria-hidden="true">✓</span>}
             </button>
           ))}
         </div>
@@ -148,24 +137,15 @@ export default function NewProjectDialog({ onClose }) {
       </div>
       <Field label={tr('newProject.fpsLabel')}>
         <Segmented
+          full
+          className="np-fps"
+          disabled={busy}
           value={fps}
           onChange={setFps}
           options={FPS_CHOICES.map((f) => ({ value: f, label: `${f} fps` }))}
           label={tr('newProject.fpsLabel')}
         />
       </Field>
-      <div className="np-source">
-        <div className="np-source-head"><Icon name="camera" size={15} /><b>{tr('newProject.sourceTitle')}</b></div>
-        <ol className="np-source-list">
-          <li><span className="np-src-tag">1</span><span><b>{tr('newProject.source1Title')}</b>{tr('newProject.source1Desc')}</span></li>
-          <li><span className="np-src-tag">2</span><span><b>{tr('newProject.source2Title')}</b>{tr('newProject.source2Desc')}</span></li>
-          <li><span className="np-src-tag ai">3</span><span><b>{tr('newProject.source3Title')}</b>{tr('newProject.source3Desc')}</span></li>
-        </ol>
-        <div className="np-source-foot hint">
-          {tr('newProject.sourceFoot')}
-          <button type="button" className="np-link" onClick={() => useStore.getState().openDialog('settings', 'media')}>{tr('newProject.goSettings')}</button>
-        </div>
-      </div>
     </Modal>
   );
 }

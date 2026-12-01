@@ -73,8 +73,8 @@ export default function InspClip({ clips, indices = [], target = 'clip' }) {
   };
 
   const title = target === 'overlay'
-    ? `画中画 · 第${c0.track || 1}层`
-    : multi ? `已选 ${clips.length} 个片段` : `片段 ${indices[0] + 1}`;
+    ? `画中画 ${c0.track || 1}`
+    : multi ? `已选 ${clips.length} 项` : `片段 ${indices[0] + 1}`;
 
   return (
     <div className="insp">
@@ -86,7 +86,7 @@ export default function InspClip({ clips, indices = [], target = 'clip' }) {
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="insp-head-title ellipsis">{title}</div>
           <div className="xs muted ellipsis">
-            {multi ? '修改会同时应用到全部所选片段' : `${(asset && asset.name) || '素材缺失'} · ${(asset && KIND_LABELS[asset.kind]) || ''} · ${fmtDur(dur)}`}
+            {multi ? `共 ${clips.length} 项` : `${(asset && asset.name) || '素材缺失'} · ${fmtDur(dur)}`}
           </div>
         </div>
         <Button

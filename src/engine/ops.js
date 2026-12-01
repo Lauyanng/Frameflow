@@ -22,6 +22,7 @@ import {
 import { isKeyPath, setKey, removeKey, hasKeyAt, shiftKeys, EASES, KEY_EPS, KEY_PATH_LABELS } from './keyframes.js';
 import { colorParamsFromStats } from './colormatch.js';
 import { harmonizeOps } from './consistency.js';
+import { saveEditingPlan } from './editingPlan.js';
 import { pacingDurations, PACING_NAMES } from './pacing.js';
 
 const CLIP_OPS = [
@@ -29,7 +30,7 @@ const CLIP_OPS = [
   'trim', 'setDuration', 'split', 'delete', 'duplicate', 'move', 'replaceAsset', 'lock', 'unlock',
   'matchColor', 'harmonize', 'applyPacing',
 ];
-const GLOBAL_OPS = ['insertAsset', 'addText', 'updateText', 'removeText', 'addAudio', 'updateAudio', 'removeAudio', 'setProject'];
+const GLOBAL_OPS = ['insertAsset', 'addText', 'updateText', 'removeText', 'addAudio', 'updateAudio', 'removeAudio', 'setProject', 'setEditingPlan'];
 /** 扩展操作：按 id/ids/at 定位，不使用 target */
 export const EXT_OPS = [
   'setClipProps', 'freezeFrame', 'setSpeedCurve', 'setKeyframe', 'removeKeyframe', 'roll', 'slip', 'slide', 'rippleDelete', 'trimLeft', 'trimRight',
@@ -821,6 +822,9 @@ function isOnlyUnlock(patch) {
 }
 
 const globalHandlers = {
+  setEditingPlan(draft, op) {
+    return { project: saveEditingPlan(draft, op) };
+  },
   insertAsset(draft, op) {
     const asset = requireVisualAsset(draft, op.assetId);
     const clips = draft.tracks.video;
@@ -1791,6 +1795,7 @@ function describeGlobal(op, project) {
     }
     case 'updateAudio': return '修改音频片段';
     case 'removeAudio': return '删除音频片段';
+    case 'setEditingPlan': return '更新脚本与分镜';
     case 'setProject': {
       const s = compact(op.settings);
       const parts = [];

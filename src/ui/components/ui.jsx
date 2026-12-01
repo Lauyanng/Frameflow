@@ -8,6 +8,7 @@
 import React, { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocale } from '../i18n.js';
+import { startVelocityScrub } from './sliderScrub.js';
 
 // ---------- 图标（内联 SVG，24 网格，Lucide 风格 1.5px 描边） ----------
 const P = {
@@ -587,13 +588,14 @@ export function Slider({ label, value, min = -1, max = 1, step = 0.01, onChange,
   const [draft, setDraft] = useState('');
   const [bad, setBad] = useState(false);
   const dragging = useRef(false);
+  const scrubCleanup = useRef(null);
   const latest = useRef(Number(value) || 0);
   const clickTimer = useRef(0);
   const editRef = useRef(null);
   const valueRef = useRef(null);
   const refocus = useRef(false);
   useEffect(() => { if (!dragging.current) { setLocal(value); latest.current = Number(value) || 0; } }, [value]);
-  useEffect(() => () => clearTimeout(clickTimer.current), []);
+  useEffect(() => () => { clearTimeout(clickTimer.current); if (scrubCleanup.current) { scrubCleanup.current(); scrubCleanup.current = null; } }, []);
   useLayoutEffect(() => {
     if (editing && editRef.current) { editRef.current.focus({ preventScroll: true }); editRef.current.select(); }
     if (!editing && refocus.current && valueRef.current) { refocus.current = false; valueRef.current.focus({ preventScroll: true }); }
@@ -697,23 +699,187 @@ export function Slider({ label, value, min = -1, max = 1, step = 0.01, onChange,
       <input
         type="range" className="slider" min={lo} max={hi} step={st} value={num} disabled={disabled} aria-label={name || undefined} aria-valuetext={typeof shown === 'string' ? shown : undefined}
         style={{ '--pct': `${pct}%` }}
+        onPointerDown={(e) => {
+          if (disabled || (e.button != null && e.button !== 0)) return;
+          if (scrubCleanup.current) { scrubCleanup.current(); scrubCleanup.current = null; }
+          const startVal = num;
+          scrubCleanup.current = startVelocityScrub(e, {
+            min: lo,
+            max: hi,
+            step: st,
+            value: num,
+            onStart: () => { dragging.current = true; },
+            onMove: (next) => { if (Math.abs(next - latest.current) > 1e-12) apply(next); },
+            onEnd: () => {
+              scrubCleanup.current = null;
+              dragging.current = false;
+              if (Math.abs(latest.current - startVal) > 1e-12) commit(latest.current);
+            },
+          });
+        }}
         onChange={(e) => { dragging.current = true; apply(Number(e.target.value)); }}
         onKeyDown={onRangeKey}
-        onPointerUp={() => { if (dragging.current) commit(latest.current); }}
-        onKeyUp={() => { if (dragging.current) commit(latest.current); }}
-        onBlur={() => { if (dragging.current) commit(latest.current); }}
+        onKeyUp={(e) => { if (dragging.current) commit(latest.current); }}
+        onBlur={() => { if (dragging.current && !scrubCleanup.current) commit(latest.current); }}
       />
     </div>
   );
 }
 
-export function Select({ value, onChange, options = [], disabled, className = '', style, size, ...rest }) {
+function normalizeSelectOption(o) {
+  return typeof o === 'string'
+    ? { value: o, label: o, disabled: false }
+    : { value: o.value, label: o.label ?? String(o.value ?? ''), disabled: !!o.disabled };
+}
+
+export function Select({ value, onChange, options = [], disabled, className = '', style, size, placeholder = '', ...rest }) {
+  const list = options.map(normalizeSelectOption);
+  const current = list.find((o) => String(o.value) === String(value));
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const [pos, setPos] = useState(null);
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const close = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    setPos(null);
+    if (restoreFocus && btnRef.current) btnRef.current.focus({ preventScroll: true });
+  }, []);
+
+  const openMenu = useCallback(() => {
+    if (disabled || !list.length) return;
+    const curIdx = list.findIndex((o) => String(o.value) === String(value) && !o.disabled);
+    const firstValid = list.findIndex((o) => !o.disabled);
+    setHi(curIdx >= 0 ? curIdx : firstValid);
+    setOpen(true);
+  }, [disabled, list, value]);
+
+  const choose = useCallback((opt) => {
+    if (!opt || opt.disabled) return;
+    onChange && onChange(String(opt.value));
+    close(true);
+  }, [onChange, close]);
+
+  useLayoutEffect(() => {
+    if (!open || !btnRef.current || !menuRef.current) return;
+    const r = btnRef.current.getBoundingClientRect();
+    const m = menuRef.current.getBoundingClientRect();
+    const margin = 8;
+    const width = Math.max(r.width, 132);
+    const left = Math.max(margin, Math.min(r.left, window.innerWidth - width - margin));
+    const below = r.bottom + 5;
+    const flip = below + m.height > window.innerHeight - margin && r.top - m.height - 5 >= margin;
+    const top = flip ? Math.max(margin, r.top - m.height - 5) : Math.min(below, window.innerHeight - m.height - margin);
+    setPos({ left, top, width });
+    const sel = menuRef.current.querySelector('.ff-select-opt.selected, .ff-select-opt.focused');
+    if (sel) sel.scrollIntoView({ block: 'nearest' });
+  }, [open, options.length]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (btnRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+      close(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      if (e.key === 'Tab') { close(false); return; }
+      if (!list.length) return;
+      const move = (dir) => {
+        for (let step = 1; step <= list.length; step++) {
+          const idx = ((hi < 0 ? 0 : hi) + dir * step + list.length * 4) % list.length;
+          if (!list[idx].disabled) {
+            setHi(idx);
+            const node = menuRef.current?.children[idx];
+            if (node) node.scrollIntoView({ block: 'nearest' });
+            break;
+          }
+        }
+      };
+      if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); move(-1); }
+      else if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); setHi(list.findIndex((o) => !o.disabled)); }
+      else if (e.key === 'End') {
+        e.preventDefault(); e.stopPropagation();
+        for (let i = list.length - 1; i >= 0; i--) if (!list[i].disabled) { setHi(i); break; }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        if (hi >= 0 && list[hi]) choose(list[hi]);
+      }
+    };
+    const onScroll = (e) => {
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      close(false);
+    };
+    const onResize = () => close(false);
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, hi, list, choose, close]);
+
+  const onTriggerKeyDown = (e) => {
+    if (disabled) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+      if (!open) { e.preventDefault(); openMenu(); }
+    }
+  };
+
+  const labelText = current ? current.label : (value != null && value !== '' ? String(value) : placeholder);
+
   return (
-    <select className={'select ' + (size === 'sm' ? 'sm ' : '') + className} value={value} disabled={disabled} onChange={(e) => onChange && onChange(e.target.value)} style={style} {...rest}>
-      {options.map((o) => (typeof o === 'string'
-        ? <option key={o} value={o}>{o}</option>
-        : <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>))}
-    </select>
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        disabled={disabled}
+        className={'select ff-select-trigger' + (size === 'sm' ? ' sm' : '') + (open ? ' open' : '') + (className ? ' ' + className : '')}
+        style={style}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => (open ? close(false) : openMenu())}
+        onKeyDown={onTriggerKeyDown}
+        {...rest}
+      >
+        <span className="ff-select-label ellipsis">{labelText}</span>
+        <Icon name="chevronDown" size={12} className="ff-select-chev" />
+      </button>
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          className="ff-select-pop"
+          role="listbox"
+          style={pos ? { left: pos.left, top: pos.top, minWidth: pos.width, maxWidth: Math.max(pos.width + 80, 240), visibility: 'visible' } : { left: 0, top: 0, visibility: 'hidden' }}
+        >
+          {list.map((opt, i) => {
+            const selected = String(opt.value) === String(value);
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                disabled={opt.disabled}
+                className={'ff-select-opt' + (selected ? ' selected' : '') + (hi === i ? ' focused' : '')}
+                onMouseEnter={() => !opt.disabled && setHi(i)}
+                onClick={() => choose(opt)}
+              >
+                <span className="grow ellipsis">{opt.label}</span>
+                {selected && <span className="ff-select-dot" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

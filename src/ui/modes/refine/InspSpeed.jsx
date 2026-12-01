@@ -115,7 +115,7 @@ export default function InspSpeed({ clips, disabled }) {
           <Switch checked={!!c0.reverse} disabled={disabled} onChange={(reverse) => now(props({ reverse }), reverse ? '倒放' : '取消倒放')} />
         </InspRow>
         <Button size="sm" variant="secondary" className="insp-wide" icon="pause" disabled={disabled} onClick={freeze}>在播放头处定格 2 秒</Button>
-        {c0.still && <div className="insp-note"><Icon name="pause" size={12} /><span className="grow">这是定格片段，整段显示同一帧。</span></div>}
+        {c0.still && <div className="insp-note"><Icon name="pause" size={12} /><span className="grow">定格片段</span></div>}
       </InspSection>
     </>
   );

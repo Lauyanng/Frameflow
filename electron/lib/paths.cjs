@@ -116,10 +116,11 @@ function createPaths(settingsStore) {
 
   const paths = {
     userData,
+    workspaceRoot: '',
     get dataRootRaw() {
       let custom = '';
       try { custom = (settingsStore && settingsStore.get().dataRoot) || ''; } catch {}
-      return custom || defaultRoot;
+      return paths.workspaceRoot || custom || defaultRoot;
     },
     tryDataRoot() {
       try { return paths.dataRootRaw || null; } catch { return null; }

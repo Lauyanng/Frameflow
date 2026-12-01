@@ -1,5 +1,7 @@
 # Agent Integration Guide (Outside-In Editing & Live Watch)
 
+In this fork, **Cine** is the desktop editing workspace. The user imports footage in Cine and discusses or approves edits in their own agent conversation. Use `inspect --json` or `frameflow_inspect` to read a range the user marked for editing as `agentRange`. Use `agent-status` or `frameflow_agent_status` to show a short activity message in Cine. See the [Cine change checklist](../CHANGELOG.md#cine-工作台改动清单--2026-12-01).
+
 Frameflow is designed for **Outside-In AI collaboration**: any external coding agent or AI assistant can inspect, storyboard, edit, analyze, and export `.ffproj` video projects using Frameflow's pure editing engine — while **Frameflow Desktop** hot-reloads changes in `<100ms` with full `Ctrl+Z` undo.
 
 ```text
@@ -9,7 +11,7 @@ Frameflow is designed for **Outside-In AI collaboration**: any external coding a
         │       • 0 background processes · 0 tool-table token tax · full command surface
         │
         └── Option B (Opt-In): Thin Stdio MCP (`node bin/frameflow-mcp.mjs [--readonly]`)
-                • Zero npm dependencies · 6 strictly typed tools · Content-Length & ndjson framing
+                • Zero npm dependencies · typed tools · Content-Length & ndjson framing
         │
         ▼
   Frameflow Pure Engine (`src/engine/` + `src/ai/`)

@@ -231,10 +231,14 @@ module.exports = function register({ handle, ctx }) {
     try { packaged = require('electron').app.isPackaged; } catch {}
     const root = packaged && process.resourcesPath ? process.resourcesPath : path.join(__dirname, '..', '..', 'build');
     const sampleMedia = path.join(root, 'sample-media');
-    let ok = false;
-    try { ok = fs.statSync(sampleMedia).isDirectory(); } catch {}
+    let sampleMediaFiles = [];
+    try {
+      sampleMediaFiles = fs.readdirSync(sampleMedia, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && /\.mp4$/i.test(entry.name)).map((entry) => entry.name);
+    } catch {}
+    const ok = sampleMediaFiles.length > 0;
     if (ok) { try { if (typeof ctx.addMediaRoot === 'function') ctx.addMediaRoot(sampleMedia); } catch {} }
-    return { root, sampleMedia, sampleMediaOk: ok, packaged };
+    return { root, sampleMedia, sampleMediaOk: ok, sampleMediaFiles, packaged };
   };
   const parentWindow = () => {
     try {
@@ -243,7 +247,7 @@ module.exports = function register({ handle, ctx }) {
     } catch { return null; }
   };
 
-  handle('app:info', async () => {
+  handle('app:info', async ({ editingOnly = false } = {}) => {
     const paths = ctx.paths;
     let dataRoot = null;
     try { dataRoot = paths.dataRoot; } catch (e) { dataRoot = null; }
@@ -263,8 +267,8 @@ module.exports = function register({ handle, ctx }) {
     const cliFallback = { ok: false, path: null, version: null, loggedIn: false };
     const sv = settingsView(ctx.settings);
     const aiProvider = String((sv && sv.ai && sv.ai.provider) || 'auto').trim().toLowerCase() || 'auto';
-    const shouldProbeCli = CLI_PROVIDERS.has(aiProvider)
-      || (aiProvider === 'auto' && !hasConfiguredApi(ctx.settings, sv, aiPresetsLib));
+    const shouldProbeCli = !editingOnly && (CLI_PROVIDERS.has(aiProvider)
+      || (aiProvider === 'auto' && !hasConfiguredApi(ctx.settings, sv, aiPresetsLib)));
 
     let cliProbeP = Promise.resolve({ codex: cliFallback, clis: null });
     if (shouldProbeCli) {
@@ -325,6 +329,7 @@ module.exports = function register({ handle, ctx }) {
     return {
       version: ctx.appVersion || '0.0.0',
       dataRoot,
+      launchWorkspace: ctx.launchWorkspace || '',
       ffmpeg: { ok: fileOk(ffmpegPath), path: ffmpegPath || null },
       ffprobe: { ok: fileOk(ffprobePath), path: ffprobePath || null },
       ytdlp,
@@ -521,7 +526,7 @@ module.exports = function register({ handle, ctx }) {
       try { supported = Notification.isSupported(); } catch {}
       if (supported) {
         const n = new Notification({
-          title: String(notify.title || '镜流 Frameflow').slice(0, 64),
+          title: String(notify.title || 'Cine').slice(0, 64),
           body: String(notify.body || '').slice(0, 240),
           silent: !!notify.silent,
         });

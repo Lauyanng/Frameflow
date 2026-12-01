@@ -42,7 +42,7 @@ export const SHORTCUTS = [
   { id: 'copy', label: '复制', group: '选择与剪贴板', keys: ['Ctrl+KeyC'] },
   { id: 'paste', label: '粘贴到播放头', group: '选择与剪贴板', keys: ['Ctrl+KeyV'] },
   { id: 'duplicate', label: '创建副本', group: '选择与剪贴板', keys: ['Ctrl+KeyD'] },
-  { id: 'escape', label: '取消选择 / 退出聚焦', group: '选择与剪贴板', keys: ['Escape'], fixed: true },
+  { id: 'escape', label: '取消选择 / 清除 Agent 区间', group: '选择与剪贴板', keys: ['Escape'], fixed: true },
 
   { id: 'zoomIn', label: '放大时间线', group: '时间线视图', keys: ['Equal', 'Shift+Equal', 'NumpadAdd'], repeat: true },
   { id: 'zoomOut', label: '缩小时间线', group: '时间线视图', keys: ['Minus', 'NumpadSubtract'], repeat: true },
@@ -54,9 +54,6 @@ export const SHORTCUTS = [
   { id: 'save', label: '保存', group: '通用', keys: ['Ctrl+KeyS'], scope: 'global', allowInInput: true },
   { id: 'export', label: '导出视频', group: '通用', keys: ['Ctrl+KeyE'], scope: 'global' },
   { id: 'settings', label: '打开设置', group: '通用', keys: ['Ctrl+Comma'], scope: 'global' },
-  { id: 'modeCreate', label: '切换到创作', group: '通用', keys: ['Ctrl+Digit1'], scope: 'global' },
-  { id: 'modeRefine', label: '切换到精修', group: '通用', keys: ['Ctrl+Digit2'], scope: 'global' },
-  { id: 'modeLibrary', label: '切换到拆片库', group: '通用', keys: ['Ctrl+Digit3'], scope: 'global' },
 ];
 
 const MOD_ORDER = ['Ctrl', 'Alt', 'Shift'];

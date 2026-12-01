@@ -233,7 +233,7 @@ function appliedPatch(r) {
 function useScope(isEn) {
   const project = useStore((s) => s.project);
   const clipIds = useStore((s) => s.selection.clipIds);
-  const focus = useStore((s) => s.focus);
+  const focus = useStore((s) => s.agentRange);
   const range = useStore((s) => s.range);
   return useMemo(() => {
     if (!project) return { kind: 'none', label: isEn ? 'No project open' : '没有打开的项目' };
@@ -577,7 +577,7 @@ export default function AIEditPanel() {
     <div className="aie-root">
       <style>{STYLE}</style>
       <div className="aie-context">
-        <div className="aie-scope" title={L('AI 修改的作用对象。选中片段或在时间线上框选「聚焦此段」可以缩小范围；AI 仍会参考全片风格。', 'Target scope for AI edits. Select clips or focus a timeline range to narrow edits while keeping full-project style consistency.')}>
+        <div className="aie-scope" title={L('选中片段或标记 Agent 修改区间，可以缩小修改范围。', 'Select clips or mark an Agent edit range to narrow the scope.')}>
           <Icon name={scopeIcon} size={13} />
           <span className="ellipsis">{scope.label}</span>
         </div>

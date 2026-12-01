@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import useStore from '../../store.js';
 import { applyOps } from '../../../engine/ops.js';
 import { Icon } from '../../components/ui.jsx';
+import { startVelocityScrub } from '../../components/sliderScrub.js';
 import { readPref, writePref } from './SideData.js';
 import {
   FMT, parseNum, parseSeconds, clamp, nudge, stepDecimals, trimNum, nearlyEqual, normHex, upsertKey, localTime,
@@ -555,21 +556,16 @@ export function InspSlider({
   const onPointerDown = (e) => {
     if (disabled || (e.button != null && e.button !== 0)) return;
     if (pointerCleanup.current) { pointerCleanup.current(); pointerCleanup.current = null; }
-    pointer.current = true;
-    begin();
-    const cleanup = () => {
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', up, true);
-      pointer.current = false;
-      pointerCleanup.current = null;
-    };
-    const up = () => {
-      cleanup();
-      end();
-    };
-    pointerCleanup.current = cleanup;
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
+    pointerCleanup.current = startVelocityScrub(e, {
+      min,
+      max,
+      step,
+      value: cur.current,
+      onStart: () => { pointer.current = true; begin(); },
+      onMove: (next) => { if (!(gesture.current && gesture.current.cancelled)) set(next); },
+      onEnd: () => { pointer.current = false; pointerCleanup.current = null; end(); },
+      isCancelled: () => !!(gesture.current && gesture.current.cancelled),
+    });
   };
   const onRangeKeyDown = (e) => {
     if (e.key === 'Escape') { if (cancel()) { e.preventDefault(); e.stopPropagation(); } return; }

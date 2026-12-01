@@ -61,16 +61,11 @@ export const usePlaybackPrefs = create((set, get) => ({
 
 function persist(s) { writePref(PREF_KEY, { loop: s.loop, volume: s.volume, muted: s.muted }); }
 
-/** 当前生效的循环区间：开启循环时，有聚焦就是聚焦段，否则整片；未开启返回 null */
+/** 开启循环时播放整片；未开启返回 null。 */
 export function loopBounds(state = useStore.getState()) {
   if (!usePlaybackPrefs.getState().loop) return null;
   const dur = getDuration(state.project);
   if (!(dur > 0)) return null;
-  if (state.focus && state.focus.end > state.focus.start) {
-    const start = clampNum(state.focus.start, 0, dur);
-    const end = clampNum(state.focus.end, start, dur);
-    if (end - start > 0.05) return { start, end };
-  }
   return { start: 0, end: dur };
 }
 

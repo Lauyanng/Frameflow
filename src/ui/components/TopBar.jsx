@@ -1,37 +1,33 @@
-// Top bar: brand + project name + project menu + save state (left); mode switcher (center);
+// Top bar: brand + project name + project menu + save state (left);
 // undo/redo, language toggle, help, settings, and export action (right).
-import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useStore from '../store.js';
 import api from '../api.js';
 import { getLocale, normalizeLocale, setLocale, t, useLocale, useT } from '../i18n.js';
 import { Icon, Button, Tooltip, Menu, ICON_NAMES } from './ui.jsx';
+import cineLogo from '../../assets/cine-logo.png';
 
 // ---------------------------------------------------------------------------
 // Brand Logo
 // ---------------------------------------------------------------------------
 export function Logo({ size = 26, className = '' }) {
-  const raw = useId();
-  const gid = 'fflogo' + String(raw).replace(/[^a-zA-Z0-9_-]/g, '');
   return (
-    <svg className={'ff-logo ' + className} width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id={gid + 'a'} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" style={{ stopColor: 'var(--accent-hover)' }} />
-          <stop offset="1" style={{ stopColor: 'var(--accent)' }} />
-        </linearGradient>
-        <linearGradient id={gid + 'b'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style={{ stopColor: 'var(--bg-3)' }} />
-          <stop offset="1" style={{ stopColor: 'var(--bg-1)' }} />
-        </linearGradient>
-      </defs>
-      <rect x="1" y="1" width="30" height="30" rx="8" fill={`url(#${gid}b)`} style={{ stroke: 'var(--line-2)' }} strokeWidth="1" />
-      {/* Viewfinder corners */}
-      <path d="M7 11V8.5A1.5 1.5 0 018.5 7H11M21 7h2.5A1.5 1.5 0 0125 8.5V11M25 21v2.5a1.5 1.5 0 01-1.5 1.5H21M11 25H8.5A1.5 1.5 0 017 23.5V21" fill="none" style={{ stroke: 'var(--text-2)' }} strokeWidth="1.4" strokeLinecap="round" />
-      {/* Flowing ribbons */}
-      <path d="M8.5 18.2c2.4-3.6 4.8-3.6 7.2 0s4.9 3.6 7.8-.4" fill="none" stroke={`url(#${gid}a)`} strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M8.5 13.6c2.4-3.2 4.8-3.2 7.2 0s4.9 3.2 7.8-.3" fill="none" stroke={`url(#${gid}a)`} strokeWidth="1.6" strokeLinecap="round" opacity="0.45" />
-    </svg>
+    <img
+      src={cineLogo}
+      alt=""
+      width={size}
+      height={size}
+      draggable={false}
+      className={'ff-logo ' + className}
+      aria-hidden="true"
+      style={{
+        width: size,
+        height: size,
+        objectFit: 'contain',
+        filter: 'drop-shadow(0 2px 8px rgba(156, 134, 255, 0.28))',
+      }}
+    />
   );
 }
 
@@ -316,44 +312,7 @@ function ProjectName() {
 // ---------------------------------------------------------------------------
 // Mode Switcher
 // ---------------------------------------------------------------------------
-export const MODES = [
-  { value: 'create', label: '创作', labelKey: 'app.mode.create', icon: 'sparkles', key: '1', desc: '和 AI 导演聊想法，生成分镜与实拍画面', descKey: 'top.mode.createDesc' },
-  { value: 'refine', label: '精修', labelKey: 'app.mode.refine', icon: 'scissors', key: '2', desc: '在时间线上剪辑、调色、加字幕和音乐', descKey: 'top.mode.refineDesc' },
-  { value: 'library', label: '拆片库', labelKey: 'app.mode.library', icon: 'book', key: '3', desc: '拆解优秀视频，沉淀可复用的技法', descKey: 'top.mode.libraryDesc' },
-];
-
-function ModeSwitch() {
-  const tr = useT();
-  const mode = useStore((s) => s.mode);
-  const setMode = useStore((s) => s.setMode);
-  return (
-    <nav className="mode-switch" role="tablist" aria-label={tr('top.modeSwitchAria')}>
-      {MODES.map((m) => {
-        const label = tr(m.labelKey);
-        return (
-          <Tooltip key={m.value} label={tr('top.modeLabelWithSuffix', { label })} desc={tr(m.descKey)} kbd={`Ctrl+${m.key}`}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === m.value}
-              className={'mode-btn' + (mode === m.value ? ' active' : '')}
-              onClick={() => setMode(m.value)}
-              data-mode={m.value}
-            >
-              <Icon name={m.icon} size={15} />
-              <span>{label}</span>
-            </button>
-          </Tooltip>
-        );
-      })}
-    </nav>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Project Menu (Version History, Save Now, Return Home)
-// ---------------------------------------------------------------------------
-const iconOr = (name, fallback) => (ICON_NAMES.includes(name) ? name : fallback);
+const iconOr = (name, fallback) => ICON_NAMES.includes(name) ? name : fallback;
 
 function ProjectMenu() {
   const tr = useT();
@@ -456,10 +415,9 @@ function VersionHistoryHost() {
 // ---------------------------------------------------------------------------
 // Top Bar
 // ---------------------------------------------------------------------------
-export default function TopBar({ standalone = false, onExitStandalone }) {
+export default function TopBar() {
   const tr = useT();
   const project = useStore((s) => s.project);
-  const mode = useStore((s) => s.mode);
   const undoLabel = useStore((s) => (s.past.length ? s.past[s.past.length - 1].label : ''));
   const redoLabel = useStore((s) => (s.future.length ? s.future[0].label : ''));
   const undo = useStore((s) => s.undo);
@@ -468,42 +426,30 @@ export default function TopBar({ standalone = false, onExitStandalone }) {
   const [leaving, setLeaving] = useState(false);
 
   const onHome = async () => {
-    if (standalone) { if (onExitStandalone) onExitStandalone(); return; }
     if (leaving) return;
     setLeaving(true);
     try { await goHome(); } finally { setLeaving(false); }
   };
 
-  const inProject = !standalone && !!project;
-  // Single primary CTA per screen: Export is primary in Refine mode, secondary in Create mode.
-  const exportPrimary = mode === 'refine';
-
   return (
     <header className="topbar">
       <div className="tb-left">
-        <Tooltip label={standalone ? tr('top.goHome') : tr('top.saveAndGoHome')}>
+        <Tooltip label={tr('top.saveAndGoHome')}>
           <button type="button" className="tb-brand" onClick={onHome} disabled={leaving} aria-label={tr('top.goHome')}>
-            <Logo size={24} />
+            <Logo size={26} />
             <Icon name="home" size={14} className="tb-brand-home" />
           </button>
         </Tooltip>
-        {standalone ? (
-          <div className="tb-standalone-title"><Icon name="book" size={14} /> {tr('app.mode.library')}<span className="muted xs">{tr('top.standaloneNoProject')}</span></div>
-        ) : project ? (
           <div className="tb-project">
             <ProjectName />
             <ProjectMenu />
             <SaveState />
           </div>
-        ) : null}
-      </div>
-
-      <div className="tb-center">
-        {inProject && <ModeSwitch />}
       </div>
 
       <div className="tb-right">
-        {inProject && (
+        {project && <Button variant="ghost" icon="list" onClick={() => openDialog('editingPlan')}>{tr('top.editingPlan')}</Button>}
+        {project && (
           <div className="tb-group">
             <Button variant="icon" icon="undo" tip={undoLabel ? tr('top.undo', { label: undoLabel }) : tr('top.undoEmpty')} kbd="Ctrl+Z" onClick={() => undo()} disabled={!undoLabel} />
             <Button variant="icon" icon="redo" tip={redoLabel ? tr('top.redo', { label: redoLabel }) : tr('top.redoEmpty')} kbd="Ctrl+Shift+Z" onClick={() => redo()} disabled={!redoLabel} />
@@ -512,13 +458,13 @@ export default function TopBar({ standalone = false, onExitStandalone }) {
         <LocaleToggle />
         <Button variant="icon" icon="help" tip={tr('top.help')} kbd="F1" onClick={() => openDialog('help')} />
         <Button variant="icon" icon="settings" tip={tr('top.settings')} kbd="Ctrl+," onClick={() => openDialog('settings')} />
-        {inProject && (
+        {project && (
           <Tooltip label={tr('top.exportTip')} desc={tr('top.exportDesc')} kbd="Ctrl+E">
-            <Button variant={exportPrimary ? 'primary' : 'secondary'} icon="export" className="tb-export" onClick={() => openDialog('export')} data-tour="export">{tr('top.export')}</Button>
+            <Button variant="primary" icon="export" className="tb-export" onClick={() => openDialog('export')} data-tour="export">{tr('top.export')}</Button>
           </Tooltip>
         )}
       </div>
-      {inProject && <VersionHistoryHost />}
+      {project && <VersionHistoryHost />}
     </header>
   );
 }

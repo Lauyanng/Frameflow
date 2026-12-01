@@ -8,22 +8,10 @@ import { ShortcutsPanel } from './ShortcutsDialog.jsx';
 
 const MODE_GUIDE_SPEC = [
   {
-    key: 'create',
-    icon: 'sparkles',
-    titleKey: 'help.guide.create.title',
-    stepKeys: ['help.guide.create.s1', 'help.guide.create.s2', 'help.guide.create.s3', 'help.guide.create.s4'],
-  },
-  {
     key: 'refine',
     icon: 'sliders',
     titleKey: 'help.guide.refine.title',
     stepKeys: ['help.guide.refine.s1', 'help.guide.refine.s2', 'help.guide.refine.s3', 'help.guide.refine.s4'],
-  },
-  {
-    key: 'library',
-    icon: 'book',
-    titleKey: 'help.guide.library.title',
-    stepKeys: ['help.guide.library.s1', 'help.guide.library.s2', 'help.guide.library.s3', 'help.guide.library.s4'],
   },
 ];
 
@@ -100,7 +88,7 @@ export default function HelpDialog({ onClose }) {
   const tabs = [
     { value: 'start', label: tr('help.tab.start'), icon: 'bolt' },
     { value: 'keys', label: tr('help.tab.keys'), icon: 'grid' },
-    { value: 'ai', label: tr('help.tab.ai'), icon: 'brain' },
+    { value: 'agent', label: tr('help.tab.agent'), icon: 'code' },
     { value: 'about', label: tr('help.tab.about'), icon: 'help' },
   ];
 
@@ -129,33 +117,11 @@ export default function HelpDialog({ onClose }) {
         </div>
       )}
 
-      {tab === 'ai' && (
+      {tab === 'agent' && (
         <div className="hp-pane">
           <section className="hp-block">
-            <h3>{tr('help.ai.apiTitle')}</h3>
-            <p>{tr('help.ai.apiDesc')}</p>
-          </section>
-          <section className="hp-block">
-            <h3>{tr('help.ai.cliTitle')}</h3>
-            <p>{tr('help.ai.cliDesc')}</p>
-          </section>
-          <section className="hp-block">
-            <h3>{tr('help.ai.offlineTitle')}</h3>
-            <ul>
-              <li>{tr('help.ai.offline.1')}</li>
-              <li>{tr('help.ai.offline.2')}</li>
-              <li>{tr('help.ai.offline.3')}</li>
-              <li>{tr('help.ai.offline.4')}</li>
-            </ul>
-          </section>
-          <section className="hp-block hp-honest">
-            <h3><Icon name="eye" size={15} /> {tr('help.ai.honestTitle')}</h3>
-            <ul>
-              <li><b>{tr('help.ai.honest.1Lead')}</b>{tr('help.ai.honest.1Body')}</li>
-              <li>{tr('help.ai.honest.2')}</li>
-              <li>{tr('help.ai.honest.3')}</li>
-              <li>{tr('help.ai.honest.4')}</li>
-            </ul>
+            <h3>{tr('help.agent.title')}</h3>
+            <p>{tr('help.agent.instructions')}</p>
           </section>
         </div>
       )}

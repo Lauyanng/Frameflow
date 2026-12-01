@@ -185,13 +185,12 @@ export function removeAudio(audioId) {
   return r.ok;
 }
 
-/** 把一个镜头设为聚焦段 */
-export function focusClip(clipId) {
+/** 标记一个镜头，让 Agent 读取它的时间区间。 */
+export function markClipForAgent(clipId) {
   const s = st();
   const item = itemOf(s.project, clipId);
   if (!item) return;
-  s.setFocus({ start: item.start, end: item.end });
-  seek(item.start);
+  return s.setAgentRange({ start: item.start, end: item.end });
 }
 
 export function jumpToClip(clipId) {

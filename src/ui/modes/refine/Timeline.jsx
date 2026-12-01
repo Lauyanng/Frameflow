@@ -1,11 +1,12 @@
 // 精修模式 · 多轨时间线（DOM 实现）
-// 结构：工具条 | 轨道头(120px) + 轨道区：标尺、标记行、画中画轨(上层在上)、主视频轨、文字轨、音频轨；播放头、框选、聚焦。
+// 结构：工具条 | 轨道头(120px) + 轨道区：标尺、标记行、画中画轨(上层在上)、主视频轨、文字轨、音频轨；播放头、框选、Agent 修改区间。
 // 可见区域虚拟化：各轨只渲染与视窗相交的片段。
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store.js';
 import api from '../../api.js';
 import { Icon, fmtTime } from '../../components/ui.jsx';
 import { snapPoints, itemsInRange, trackFlags } from '../../../engine/timeline.js';
+import { activeAgentRange } from '../../../engine/agentRange.js';
 import { readDroppedAssets, insertAssets, addAudioTrack, addAssetToOverlay, importPaths, DND_ASSET } from '../../assetActions.js';
 import TimelineRuler from './TimelineRuler.jsx';
 import TimelineToolbar from './TimelineToolbar.jsx';
@@ -21,7 +22,7 @@ import {
 } from './timelineUtils.js';
 import { getLayout, getDuration, seek, pause } from './usePlayback.js';
 import {
-  splitAtPlayhead, deleteClips, duplicateClips, toggleLockClips, clearEffects, focusClip, jumpToClip,
+  splitAtPlayhead, deleteClips, duplicateClips, toggleLockClips, clearEffects, markClipForAgent, jumpToClip,
   addTextAtPlayhead, effectiveClipIds, updateText, removeText, updateAudio, removeAudio,
   removeOverlay, updateOverlay, freezeAtPlayhead, openInspectorTab, useTimelineUI,
 } from './timelineActions.js';
@@ -55,7 +56,9 @@ export default function Timeline() {
   const pps = useStore((s) => s.timelineZoom);
   const selection = useStore((s) => s.selection);
   const range = useStore((s) => s.range);
-  const focus = useStore((s) => s.focus);
+  const savedAgentRange = useStore((s) => s.agentRange);
+  const agentRangeSaving = useStore((s) => s.agentRangeSaving);
+  const setAgentRange = useStore((s) => s.setAgentRange);
   const setTimelineZoom = useStore((s) => s.setTimelineZoom);
   const snapOn = useTimelineUI((s) => s.snap);
   const fitTick = useTimelineUI((s) => s.fitTick);
@@ -76,6 +79,7 @@ export default function Timeline() {
   const prevAudioRows = useRef({});
 
   const layout = getLayout(project);
+  const agentRange = useMemo(() => activeAgentRange(project, savedAgentRange, layout), [project, savedAgentRange, layout]);
   const duration = getDuration(project);
   const texts = (project && project.tracks.text) || [];
   const audios = (project && project.tracks.audio) || [];
@@ -363,22 +367,6 @@ export default function Timeline() {
 
   useEffect(() => { if (fitTick) fitAll(); }, [fitTick, fitAll]);
 
-  const fitRange = useCallback((r) => {
-    if (!r || !(r.end > r.start)) return;
-    const vw = live.current.laneViewW;
-    const z = zoomToFit(r.start, r.end, vw, 0.9);
-    applyZoom(z, r.start * z - vw * 0.05);
-  }, [applyZoom]);
-
-  // 聚焦变化（来自时间线或 AI 面板）：进入 → 缩放到该段；退出 → 适配全片
-  const prevFocus = useRef(focus);
-  useEffect(() => {
-    const prev = prevFocus.current;
-    prevFocus.current = focus;
-    if (focus && (!prev || prev.start !== focus.start || prev.end !== focus.end)) fitRange(focus);
-    else if (!focus && prev) fitAll();
-  }, [focus, fitRange, fitAll]);
-
   // 打开项目时，若全片明显放不下或太短，自动适配一次
   const fittedFor = useRef(null);
   useEffect(() => {
@@ -574,7 +562,7 @@ export default function Timeline() {
         { label: '变速…', icon: 'bolt', onClick: () => openInspectorTab('speed') },
         'sep',
         { label: allLocked ? '解锁' : '锁定', icon: allLocked ? 'unlock' : 'lock', onClick: () => toggleLockClips(ids) },
-        { label: '聚焦精修这一段', icon: 'focus', onClick: () => focusClip(menu.id) },
+        { label: '交给 Agent 修改', icon: 'focus', onClick: () => markClipForAgent(menu.id) },
         { label: '跳到片段开头', icon: 'skipBack', onClick: () => jumpToClip(menu.id) },
         { label: '清除效果（调色/风格/特效/运镜）', icon: 'refresh', onClick: () => clearEffects(ids) },
       ];
@@ -615,10 +603,9 @@ export default function Timeline() {
   }, [menu, project, layout, texts, audios, overlays, shortcutsVer]);
 
   // ---------- 派生显示 ----------
-  const rangeSameAsFocus = range && focus && Math.abs(range.start - focus.start) < 1e-6 && Math.abs(range.end - focus.end) < 1e-6;
-  const showRange = range && range.end > range.start && !rangeSameAsFocus;
+  const showRange = range && range.end > range.start;
   const rangeLabel = showRange ? shotRangeLabel(itemsInRange(layout, range.start, range.end).map((it) => it.index)) : '';
-  const focusLabel = focus ? shotRangeLabel(itemsInRange(layout, focus.start, focus.end).map((it) => it.index)) : '';
+  const agentRangeLabel = agentRange ? shotRangeLabel(itemsInRange(layout, agentRange.start, agentRange.end).map((it) => it.index)) : '';
   const aspect = project && project.settings && project.settings.height > 0 ? project.settings.width / project.settings.height : 16 / 9;
   const hasSelection = !!((selection.clipIds && selection.clipIds.length) || selection.textId || selection.audioId || selection.kind);
   const viewStart = Math.max(0, view.left / pps - 1);
@@ -645,12 +632,11 @@ export default function Timeline() {
     <div className="tl" data-tour="refine-timeline">
       <TimelineToolbar layout={layout} duration={duration} pps={pps} hasSelection={hasSelection} onFit={fitAll} />
 
-      {focus && (
-        <div className="tl-focusbar">
+      {agentRange && (
+        <div className="tl-agent-range-bar">
           <Icon name="focus" size={14} />
-          <span>聚焦精修：<b className="mono">{fmtTime(focus.start, false)}–{fmtTime(focus.end, false)}</b>{focusLabel ? `（${focusLabel}）` : ''}</span>
-          <span className="muted">· 只改这一段，AI 仍记得全片风格</span>
-          <button type="button" className="tl-focus-exit" onClick={() => useStore.getState().setFocus(null)}>退出聚焦</button>
+          <span>Agent 修改区间 <b className="mono">{fmtTime(agentRange.start, false)}–{fmtTime(agentRange.end, false)}</b>{agentRangeLabel ? `（${agentRangeLabel}）` : ''}</span>
+          <button type="button" className="tl-agent-range-clear" disabled={agentRangeSaving} onClick={() => setAgentRange(null)}>清除区间</button>
         </div>
       )}
 
@@ -750,12 +736,8 @@ export default function Timeline() {
               viewEnd={viewEnd}
             />
 
-            {focus && (
-              <>
-                <div className="tl-dim" style={{ left: 0, width: Math.max(0, focus.start * pps) }} />
-                <div className="tl-dim" style={{ left: focus.end * pps, width: Math.max(0, laneW - focus.end * pps) }} />
-                <div className="tl-focus-frame" style={{ left: focus.start * pps, width: Math.max(2, (focus.end - focus.start) * pps) }} />
-              </>
+            {agentRange && (
+              <div className="tl-agent-range-frame" style={{ left: agentRange.start * pps, width: Math.max(2, (agentRange.end - agentRange.start) * pps) }} />
             )}
 
             {showRange && (
@@ -764,8 +746,8 @@ export default function Timeline() {
                   <span className="tl-range-info mono">
                     {fmtTime(range.start)}–{fmtTime(range.end)} · {(range.end - range.start).toFixed(1)} 秒{rangeLabel ? ` · ${rangeLabel}` : ''}
                   </span>
-                  <button type="button" className="btn sm primary" onClick={() => useStore.getState().setFocus({ start: range.start, end: range.end })}>
-                    <Icon name="focus" size={13} />聚焦此段
+                  <button type="button" className="btn sm primary" disabled={agentRangeSaving} onClick={() => setAgentRange(range)}>
+                    <Icon name="focus" size={13} />交给 Agent 修改
                   </button>
                   <button type="button" className="btn sm" onClick={() => useStore.getState().setRange(null)}>清除</button>
                 </div>

@@ -95,9 +95,7 @@ export default function BriefPanel() {
   const set = (key) => (value) => updateBrief({ [key]: value });
 
   return (
-    <CrDrawer open title="创意简报" width={400} onClose={close}>
-      {!stored && <div className="callout ai cr-brief-tip">和 AI 导演聊几句，这里会自动填好；也可以直接手动填写。</div>}
-
+    <CrDrawer open title="创意" width={400} onClose={close}>
       <CrGroup title="基本信息">
         <Field label="标题"><DraftInput value={brief.title} placeholder="这条视频叫什么" onCommit={set('title')} /></Field>
         <Field label="目标"><DraftTextarea rows={2} value={brief.goal} placeholder="看完希望观众做什么" onCommit={set('goal')} /></Field>
@@ -120,7 +118,7 @@ export default function BriefPanel() {
           <Field label="情绪"><DraftInput value={brief.mood} placeholder="如：温暖放松" onCommit={set('mood')} /></Field>
         </div>
         <Field label="音乐"><DraftInput value={brief.music} placeholder="如：轻快木吉他" onCommit={set('music')} /></Field>
-        <Field label="风格指南" hint="全片记忆：精修时 AI 会按这里保持风格一致。">
+        <Field label="风格指南">
           <DraftTextarea rows={4} value={styleGuide} placeholder="比如：全片暖色，固定机位为主，字幕用白色细字" onCommit={updateStyleGuide} />
         </Field>
       </CrGroup>

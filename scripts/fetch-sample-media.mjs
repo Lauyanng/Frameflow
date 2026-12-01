@@ -23,7 +23,7 @@ export const PLAN = [
   { shotIndex: 2, file: 'shot02-enter.mp4', pexels: 'customers walking into cafe', mixkit: 'two-girls-chatting-at-the-counter-of-a-coffee-shop-41222', seek: 1, dur: 4 }, // R2#2：原 4385 俯拍餐厅过曝，换为柜台点单（顾客进店）
   { shotIndex: 3, file: 'shot03-grind.mp4', pexels: 'ground coffee close up', mixkit: 'coffee-powder-being-poured-on-the-coffee-maker-filter-4984', seek: 0.5, dur: 4 },
   { shotIndex: 4, file: 'shot04-latte-art.mp4', pexels: 'latte art barista', mixkit: 'latte-art-810', seek: 1, dur: 5 },
-  { shotIndex: 5, file: 'shot05-first-sip.mp4', pexels: 'woman drinking coffee smiling cafe', mixkit: 'woman-sips-from-a-coffee-cup-46568', seek: 0.5, dur: 4 },
+  { shotIndex: 5, file: 'shot05-first-sip.mp4', pexels: 'woman drinking coffee smiling cafe', mixkit: 'face-of-a-happy-girl-drinking-a-cup-of-coffee-41223', seek: 0.5, dur: 4 },
   { shotIndex: 6, file: 'shot06-window.mp4', pexels: 'reading book cafe window', mixkit: 'writing-on-a-notebook-at-a-coffee-shop-1741', seek: 1, dur: 5 },
   { shotIndex: 7, file: 'shot07-ending.mp4', pexels: 'cappuccino served cup', mixkit: 'serving-a-sparkling-cappuccino-in-a-cup-41859', seek: 0.5, dur: 4.5 },
   { shotIndex: null, file: 'broll-milk-froth.mp4', pexels: 'barista frothing milk', mixkit: 'frothing-milk-seen-in-detail-3576', seek: 1, dur: 5 },
@@ -101,7 +101,7 @@ async function fromMixkit(item) {
 function transcode(input, output, { seek, dur }) {
   const args = ['-y', '-loglevel', 'error', '-ss', String(seek), '-i', input, '-t', String(dur), '-an',
     '-vf', 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=25,format=yuv420p',
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-maxrate', '3M', '-bufsize', '6M', '-movflags', '+faststart', output];
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-maxrate', '3M', '-bufsize', '6M', '-movflags', '+faststart', '-f', 'mp4', output];
   const r = spawnSync(ffmpegPath(), args, { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1048576 });
   if (r.status !== 0) throw new Error(`ffmpeg 失败：${r.stderr || r.error}`);
 }

@@ -30,7 +30,7 @@ function ChatRail({ onExpand }) {
   return (
     <nav className="cr-rail" aria-label="AI 导演（已收起）" data-tour="create-chat">
       <button type="button" className={'cr-rail-btn ai' + (busy ? ' busy' : '')} title="展开 AI 导演" onClick={onExpand}><Icon name="sparkles" size={18} /></button>
-      <button type="button" className="cr-rail-btn" title="创意简报" onClick={() => openBrief(true)}><Icon name="book" size={18} /></button>
+      <button type="button" className="cr-rail-btn" title="创意" onClick={() => openBrief(true)}><Icon name="book" size={18} /></button>
       <span className="grow" />
       <button type="button" className="cr-rail-btn" title="展开" onClick={onExpand}><Icon name="chevronRight" size={16} /></button>
     </nav>

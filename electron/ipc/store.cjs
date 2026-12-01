@@ -6,6 +6,8 @@ const crypto = require('node:crypto');
 const log = require('../lib/log.cjs');
 const { isUncPath } = require('../lib/urlSafety.cjs');
 const { createProjectWatcher } = require('../lib/projectWatch.cjs');
+const { MAX_STATUS_BYTES, statusPath, activeMessage } = require('../lib/agentStatus.cjs');
+const { agentRangePath, readAgentRange, MAX_RANGE_BYTES } = require('../lib/agentRange.cjs');
 
 const activeWatchDisposers = new Set();
 let exitCleanupRegistered = false;
@@ -645,7 +647,46 @@ module.exports = function register({ handle, ctx }) {
     }
   }
 
+  async function validateDataRoot(value) {
+    if (typeof value !== 'string' || !value.trim() || !path.isAbsolute(value)) {
+      throw new Error('数据目录必须是完整的绝对路径');
+    }
+    if (isUncPath(value)) throw new Error('出于安全考虑，数据目录不支持网络路径（UNC）');
+    const abs = path.resolve(value);
+    const real = resolveRealPathSafe(abs);
+    if (!real || isUncPath(real)) throw new Error('数据目录路径无效或不安全');
+    if (isUserDataOrInside(abs, real)) throw new Error('数据目录不能设在应用内部数据目录（userData）内');
+    await ensureWritableDir(abs);
+    const realAfter = resolveRealPathSafe(abs);
+    if (!realAfter || isUncPath(realAfter) || isUserDataOrInside(abs, realAfter)) {
+      throw new Error('数据目录不能设在应用内部数据目录（userData）内');
+    }
+    return abs;
+  }
+
   handle('settings:get', async () => publicSettings());
+
+  handle('workspace:set', async ({ folder = '', agent = false } = {}) => {
+    const configured = settings.get().dataRoot || defaultDataRoot();
+    let target = folder || configured;
+    if (agent) {
+      if (typeof folder !== 'string' || !path.isAbsolute(folder) || isUncPath(folder)) throw new Error('Agent 工作区必须是本机文件夹');
+      const root = await fs.promises.realpath(folder);
+      if (!(await fs.promises.stat(root)).isDirectory()) throw new Error('Agent 工作区必须是本机文件夹');
+      target = path.join(root, 'Cine');
+      if (normPath(resolveRealPathSafe(target) || root) !== normPath(target)) throw new Error('Cine 工作区不能重定向到其他目录');
+    }
+    if (typeof target === 'string' && paths.dataRootRaw && normPath(target) === normPath(paths.dataRootRaw)) {
+      if (folder && !agent) { settings.set({ dataRoot: paths.dataRootRaw }); paths.workspaceRoot = ''; }
+      return publicSettings();
+    }
+    if (ctx.jobs?.list().length) throw new Error('请等导入或导出任务完成后再切换工作区');
+    const resolved = await validateDataRoot(target);
+    if (ctx.jobs?.list().length || queues.size) throw new Error('请等当前任务完成后再切换工作区');
+    if (folder && !agent) settings.set({ dataRoot: resolved });
+    paths.workspaceRoot = agent ? resolved : '';
+    return publicSettings();
+  });
 
   handle('settings:set', async (payload = {}) => {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('设置格式不正确');
@@ -670,23 +711,7 @@ module.exports = function register({ handle, ctx }) {
 
     if ('dataRoot' in patch) {
       const v = patch.dataRoot;
-      if (v == null || v === '') patch.dataRoot = '';
-      else {
-        if (typeof v !== 'string' || !v.trim()) throw new Error('数据目录必须是完整的绝对路径');
-        if (isUncPath(v)) throw new Error('出于安全考虑，数据目录不支持网络路径（UNC）');
-        if (!path.isAbsolute(v)) throw new Error('数据目录必须是完整的绝对路径');
-        const abs = path.resolve(v);
-        if (isUncPath(abs)) throw new Error('出于安全考虑，数据目录不支持网络路径（UNC）');
-        const real = resolveRealPathSafe(abs);
-        if (!real || isUncPath(real)) throw new Error('数据目录路径无效或不安全');
-        if (isUserDataOrInside(abs, real)) throw new Error('数据目录不能设在应用内部数据目录（userData）内');
-        await ensureWritableDir(abs);
-        const realAfter = resolveRealPathSafe(abs);
-        if (!realAfter || isUncPath(realAfter) || isUserDataOrInside(abs, realAfter)) {
-          throw new Error('数据目录不能设在应用内部数据目录（userData）内');
-        }
-        patch.dataRoot = abs;
-      }
+      patch.dataRoot = v == null || v === '' ? '' : await validateDataRoot(v);
       if (patch.dataRoot === '') {
         const def = defaultDataRoot();
         if (def) await ensureWritableDir(def);
@@ -1147,7 +1172,7 @@ module.exports = function register({ handle, ctx }) {
     const st = projectWatcher.watch(targetFile);
     watchedProjectId = nextProjectId;
     watchedExternalFile = nextExternalFile;
-    return { ok: true, filePath: st.filePath };
+    return { ok: true, filePath: st.filePath, agentRange: readAgentRange(st.filePath) };
   });
 
   handle('project:unwatch', async () => {
@@ -1158,6 +1183,42 @@ module.exports = function register({ handle, ctx }) {
   });
 
   handle('project:watchStatus', async () => projectWatcher.status());
+
+  handle('project:setAgentRange', async ({ filePath, range } = {}) => {
+    const watchedFile = projectWatcher.status().filePath;
+    if (!watchedFile || watchedFile !== filePath) throw new Error('当前没有可用的工程连接');
+    if (range !== null && (!Number.isFinite(range?.start) || !Number.isFinite(range?.end)
+        || range.start < 0 || range.end <= range.start || typeof range.key !== 'string')) {
+      throw new Error('Agent 修改区间无效');
+    }
+    const data = JSON.stringify(range === null ? null : { start: range.start, end: range.end, key: range.key });
+    if (Buffer.byteLength(data) > MAX_RANGE_BYTES) throw new Error('Agent 修改区间过大');
+    await atomicWrite(agentRangePath(watchedFile), data);
+    return { ok: true };
+  });
+
+  handle('project:agentStatus', async () => {
+    const { filePath } = projectWatcher.status();
+    if (!filePath) return null;
+    const file = statusPath(filePath);
+    let handle;
+    try {
+      const real = await fs.promises.realpath(file);
+      if (normPath(real) !== normPath(file) || isUserDataOrInside(file, real)) return null;
+      handle = await fs.promises.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > MAX_STATUS_BYTES) return null;
+      const buffer = Buffer.alloc(MAX_STATUS_BYTES + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead > MAX_STATUS_BYTES) return null;
+      const message = activeMessage(JSON.parse(buffer.toString('utf8', 0, bytesRead)));
+      return message ? { filePath, message } : null;
+    } catch {
+      return null;
+    } finally {
+      if (handle) await handle.close().catch(() => {});
+    }
+  });
 
   return {
     dispose,

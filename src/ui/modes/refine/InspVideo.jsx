@@ -1,6 +1,8 @@
 // 属性 · 画面：基础变换、裁剪/比例、背景画布、蒙版、混合/不透明度（主轨片段与画中画共用）。
 import React from 'react';
 import useStore from '../../store.js';
+import api from '../../api.js';
+import { importPaths } from '../../assetActions.js';
 import { Button, Icon, Select, Switch } from '../../components/ui.jsx';
 import { useTfUi } from './TransformOverlay.jsx';
 import { InspSection, InspRow, ColorField, Param, ChoiceGrid, patchItem, useEdit, T_IDS, FMT } from './InspCommon.jsx';
@@ -189,31 +191,39 @@ export default function InspVideo({ items, target = 'clip', disabled }) {
   );
 }
 
-/** 「一键替换为实拍」：调用创作模式的实拍补全，若不可用则引导到素材区联网实拍 */
 export function ReplaceFootageButton({ clip, disabled }) {
-  const project = useStore((s) => s.project);
-  const asset = clip && project.assets[clip.assetId];
-  const isFake = !asset || asset.kind === 'previz' || asset.source === 'previz' || asset.kind === 'generated-image';
+  const projectId = useStore((s) => s.project.id);
   const [busy, setBusy] = React.useState(false);
-  const go = async () => {
-    const st = useStore.getState();
+
+  const replace = async () => {
+    const store = useStore.getState();
     setBusy(true);
     try {
-      const CA = await import('../create/createActions.js');
-      const shotId = clip.shotId || (st.project.storyboard || []).find((s) => s.assetId === clip.assetId || s.footageAssetId === clip.assetId || s.previzAssetId === clip.assetId || s.aiVideoAssetId === clip.assetId)?.id;
-      const fn = CA.fillShotFootage || CA.findShotFootage;
-      if (shotId && fn) { await fn(shotId, { replace: true }); return; }
-      window.dispatchEvent(new CustomEvent('ff:open-media', { detail: { tab: 'web', query: (clip.label || (asset && asset.name) || '').slice(0, 40) } }));
-      st.toast('已打开素材区「实拍」，选一段真人实拍拖到此片段上即可替换', 'info');
-    } catch (e) {
-      st.toast('替换实拍失败：' + (e && e.message ? e.message : '未知原因'), 'error');
-    } finally { setBusy(false); }
+      const paths = await api.call('dialog:openFiles', {
+        title: '替换为本地素材',
+        multi: false,
+        filters: [{ name: '视频和图片', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'jpg', 'jpeg', 'png', 'webp', 'gif'] }],
+      });
+      if (!paths?.length || useStore.getState().project?.id !== projectId) return;
+      const [asset] = await importPaths(paths);
+      if (!asset || useStore.getState().project?.id !== projectId) return;
+      const result = store.commit([{
+        type: 'replaceAsset',
+        target: { mode: 'ids', ids: [clip.id] },
+        assetId: asset.id,
+      }], '替换素材');
+      if (!result.ok) store.toast(result.errors?.join('；') || '替换素材失败', 'warn');
+    } catch (error) {
+      store.toast('替换素材失败：' + error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
+
   return (
-    <button type="button" className={'insp-replace' + (isFake ? ' hot' : '')} disabled={disabled || busy} onClick={go}>
+    <button type="button" className="insp-replace" disabled={disabled || busy} onClick={replace}>
       <Icon name="camera" size={14} />
-      <span className="grow">{busy ? '正在寻找实拍素材…' : isFake ? '一键替换为真人实拍' : '换一段实拍素材'}</span>
-      {isFake && <span className="insp-replace-tag">示意画面</span>}
+      <span className="grow">{busy ? '正在导入素材…' : '替换为本地素材'}</span>
     </button>
   );
 }

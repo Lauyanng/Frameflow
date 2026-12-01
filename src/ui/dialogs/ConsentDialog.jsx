@@ -14,9 +14,9 @@ const POINTS = [
 const S = {
   lead: { margin: '0 0 var(--space-3, 12px)', color: 'var(--text-1)', lineHeight: 1.6 },
   list: { display: 'flex', flexDirection: 'column', gap: 10, margin: 0, padding: 0, listStyle: 'none' },
-  item: { display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 'var(--radius-s)', background: 'var(--bg-2)', border: '1px solid var(--line)', color: 'var(--text-0)', lineHeight: 1.6 },
+  item: { display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 'var(--radius-s)', background: 'rgba(255, 255, 255, 0.045)', boxShadow: 'var(--shadow-s)', color: 'var(--text-0)', lineHeight: 1.6 },
   icon: { flex: 'none', marginTop: 2, color: 'var(--accent)' },
-  check: { display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 14, padding: '10px 12px', borderRadius: 'var(--radius-s)', border: '1px solid var(--accent-line)', background: 'var(--accent-soft)', color: 'var(--text-0)', cursor: 'pointer', lineHeight: 1.5 },
+  check: { display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 14, padding: '10px 12px', borderRadius: 'var(--radius-s)', boxShadow: '0 0 0 1px var(--accent-line), var(--shadow-s)', background: 'var(--accent-soft)', color: 'var(--text-0)', cursor: 'pointer', lineHeight: 1.5 },
   box: { flex: 'none', width: 16, height: 16, marginTop: 2, accentColor: 'var(--accent)', cursor: 'pointer' },
   foot: { display: 'flex', alignItems: 'center', gap: 8, width: '100%' },
   hint: { flex: 1, color: 'var(--text-2)', fontSize: 'var(--fs-xs)' },
